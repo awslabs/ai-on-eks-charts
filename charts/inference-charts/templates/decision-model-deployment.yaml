@@ -1,0 +1,204 @@
+{{- if has .Values.inference.framework (list "kev" "strands-decider" "surogate" "decider" "decision-vllm" "pplx-decider") }}
+{{- if ne .Values.inference.accelerator "gpu" }}
+{{- fail (printf "inference.framework %s requires inference.accelerator: gpu" .Values.inference.framework) }}
+{{- end }}
+{{- $deployment := .Values.inference.modelServer.deployment }}
+{{- $dm := .Values.decisionModel }}
+{{- $defaults := $dm.deployment }}
+{{- $extraLabels := mergeOverwrite (deepCopy ($dm.extraLabels | default dict)) (.Values.extraLabels | default dict) }}
+{{- $strategy := $deployment.strategy | default $defaults.strategy }}
+{{- $progressDeadlineSeconds := $deployment.progressDeadlineSeconds | default $defaults.progressDeadlineSeconds }}
+{{- $revisionHistoryLimit := ternary $defaults.revisionHistoryLimit $deployment.revisionHistoryLimit (kindIs "invalid" $deployment.revisionHistoryLimit) }}
+{{- /* Only unset/null values use these defaults; 0 and [] are explicit overrides. */}}
+{{- $terminationGracePeriodSeconds := ternary $defaults.terminationGracePeriodSeconds $deployment.terminationGracePeriodSeconds (kindIs "invalid" $deployment.terminationGracePeriodSeconds) }}
+{{- $runtimeClassName := ternary $defaults.runtimeClassName $deployment.runtimeClassName (kindIs "invalid" $deployment.runtimeClassName) }}
+{{- $nodeAffinity := include "inference-charts.decisionModelNodeAffinity" . | trim }}
+{{- $tolerations := $deployment.tolerations }}
+{{- if kindIs "invalid" $tolerations }}
+{{- $tolerations = $defaults.tolerations }}
+{{- end }}
+{{- $metricsEnabled := has .Values.inference.framework (list "decision-vllm" "surogate") }}
+{{- $podAnnotations := dict "prometheus.io/scrape" (ternary "true" "false" $metricsEnabled) }}
+{{- if $metricsEnabled }}
+{{- $_ := set $podAnnotations "prometheus.io/path" "/metrics" }}
+{{- $_ := set $podAnnotations "prometheus.io/port" (toString $dm.containerPort) }}
+{{- end }}
+{{- $podAnnotations = mergeOverwrite $podAnnotations (deepCopy ($defaults.podAnnotations | default dict)) }}
+{{- range $key, $value := ($deployment.podAnnotations | default dict) }}
+{{- $_ := set $podAnnotations $key (toString $value) }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.inference.serviceName }}
+  namespace: {{ .Values.inference.serviceNamespace }}
+  labels:
+    "app.kubernetes.io/component": "{{ .Values.inference.serviceName }}"
+    {{- toYaml $extraLabels | nindent 4 }}
+spec:
+  replicas: {{ $deployment.replicas }}
+  strategy:
+    {{- toYaml $strategy | nindent 4 }}
+  progressDeadlineSeconds: {{ $progressDeadlineSeconds }}
+  revisionHistoryLimit: {{ $revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      "app.kubernetes.io/component": "{{ .Values.inference.serviceName }}"
+  template:
+    metadata:
+      labels:
+        "app.kubernetes.io/component": "{{ .Values.inference.serviceName }}"
+        {{- toYaml $extraLabels | nindent 8 }}
+      annotations:
+        {{- toYaml $podAnnotations | nindent 8 }}
+    spec:
+      {{- with $runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      # The model server never calls the Kubernetes API, so it gets no API token.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $terminationGracePeriodSeconds }}
+      # Apply the container runtime's syscall filter to the inference process.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ .Values.inference.framework }}
+          image: "{{ .Values.inference.modelServer.image.repository }}:{{ .Values.inference.modelServer.image.tag }}"
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              {{- include "inference-charts.decisionModelStartScript" . | nindent 14 }}
+          {{- if .Values.hfTokenSecret.envFrom }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.hfTokenSecret.name }}
+                optional: true
+          {{- end }}
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: PIP_DISABLE_PIP_VERSION_CHECK
+              value: "1"
+            - name: PIP_ROOT_USER_ACTION
+              value: ignore
+            - name: HF_HOME
+              value: /models/cache
+          {{- range $key, $value := .Values.inference.modelServer.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+          {{- end }}
+          {{- with $dm.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+            {{- if not .Values.hfTokenSecret.envFrom }}
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.hfTokenSecret.name }}
+                  key: {{ .Values.hfTokenSecret.key }}
+                  optional: true
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $dm.containerPort }}
+              protocol: TCP
+          resources:
+            {{- include "inference-charts.acceleratorResources" . | nindent 12 }}
+          # These Python/CUDA servers need no added capabilities or privilege escalation.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          # Kev overrides the shared HTTP health probes with TCP checks.
+          # The startup probe allows 30 minutes for package installs and the model download.
+          startupProbe:
+            {{- toYaml $dm.startupProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml ($deployment.readinessProbe | default $defaults.readinessProbe) | nindent 12 }}
+          livenessProbe:
+            {{- toYaml ($deployment.livenessProbe | default $defaults.livenessProbe) | nindent 12 }}
+          {{- with $deployment.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: model-cache
+              mountPath: /models
+            - name: dshm
+              mountPath: /dev/shm
+      tolerations:
+        {{- toYaml $tolerations | nindent 8 }}
+      {{- if $deployment.instanceType }}
+      nodeSelector:
+        node.kubernetes.io/instance-type: {{ $deployment.instanceType }}
+      {{- end }}
+      {{- if and $deployment.topologySpreadConstraints.enabled $deployment.topologySpreadConstraints.constraints }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              "app.kubernetes.io/component": "{{ .Values.inference.serviceName }}"
+      {{- end }}
+      {{- $podAffinityEnabled := and $deployment.podAffinity.enabled $deployment.podAffinity.preferredDuringSchedulingIgnoredDuringExecution }}
+      {{- if or $nodeAffinity $podAffinityEnabled }}
+      affinity:
+        {{- with $nodeAffinity }}
+        nodeAffinity:
+          {{- . | nindent 10 }}
+        {{- end }}
+        {{- if $podAffinityEnabled }}
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            {{- range $deployment.podAffinity.preferredDuringSchedulingIgnoredDuringExecution }}
+            - weight: {{ .weight }}
+              podAffinityTerm:
+                topologyKey: {{ .podAffinityTerm.topologyKey }}
+                labelSelector:
+                  matchLabels:
+                    "app.kubernetes.io/component": "{{ $.Values.inference.serviceName }}"
+            {{- end }}
+        {{- end }}
+      {{- end }}
+      volumes:
+        - name: model-cache
+          {{- if $dm.modelCacheExistingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $dm.modelCacheExistingClaim | quote }}
+          {{- else }}
+          emptyDir:
+            sizeLimit: {{ $dm.modelCacheSize }}
+          {{- end }}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            {{- with $deployment.sharedMemory }}
+            sizeLimit: {{ . }}
+            {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.inference.serviceName }}
+  namespace: {{ .Values.inference.serviceNamespace }}
+  labels:
+    {{- toYaml $extraLabels | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    "app.kubernetes.io/component": "{{ .Values.inference.serviceName }}"
+{{- end }}

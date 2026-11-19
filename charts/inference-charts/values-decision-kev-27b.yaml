@@ -1,0 +1,71 @@
+# Kev 27B decision model (https://huggingface.co/jaredpalmer/kev-27b) served by the Kev server
+# on one NVIDIA GPU in the g7e instance family, with Bottlerocket nodes.
+#
+# Kev requires Python 3.12 and torch < 2.9, so the pod starts from a pinned python:3.12-slim image
+# and installs CUDA 12.8 torch and the released Kev server at startup.
+#
+# Prerequisite: Kev requires an API key on every request. Create the secret in the release namespace:
+#   kubectl create secret generic kev-api-key --from-literal=api-key=<key>
+# The pod will not start until this secret exists.
+model: jaredpalmer/kev-27b
+
+extraLabels:
+  app.kubernetes.io/name: kev-27b
+  app.kubernetes.io/version: "kev-1.0"
+
+decisionModel:
+  revision: af0e6d551bdc2cc724f3e9d7a8bee1cd4fb8f7bf
+  containerPort: 8008
+  modelCacheSize: 350Gi
+  pipInstalls:
+    - indexUrl: https://download.pytorch.org/whl/cu128
+      packages:
+        - torch==2.8.0
+    - packages:
+        - "kev[serve] @ https://github.com/jaredpalmer/kev/archive/6b719c3c3f367295f6ef336f4f751cf5ff970abc.tar.gz"
+        - transformers==5.19.0
+        - huggingface-hub==1.31.0
+  extraEnv:
+    - name: KEV_API_KEY
+      valueFrom:
+        secretKeyRef:
+          name: kev-api-key
+          key: api-key
+  # Kev has no /health endpoint. Replace the inherited HTTP handlers with TCP.
+  startupProbe:
+    httpGet: null
+    tcpSocket:
+      port: http
+  deployment:
+    readinessProbe:
+      httpGet: null
+      tcpSocket:
+        port: http
+    livenessProbe:
+      httpGet: null
+      tcpSocket:
+        port: http
+
+inference:
+  serviceName: kev-27b
+  framework: kev
+
+  modelServer:
+    image:
+      repository: python
+      tag: 3.12-slim-bookworm@sha256:57d96f71de145a98e7ceca18ee4ade77bba4103a33a72dfaea026b23625c6bf0
+    deployment:
+      instanceFamily: g7e
+      sharedMemory: 16Gi
+      resources:
+        gpu:
+          requests:
+            cpu: "6"
+            memory: 48Gi
+            ephemeral-storage: 120Gi
+          limits:
+            memory: 60Gi
+            ephemeral-storage: 400Gi
+    env:
+      KEV_BACKEND: torch
+      KEV_PREFIX_CACHE: "1"

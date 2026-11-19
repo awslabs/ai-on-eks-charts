@@ -58,6 +58,68 @@ llamaCpp:
     periodSeconds: 10
     failureThreshold: 180
 
+# Decision-model servers (framework: kev, strands-decider, surogate, decider, decision-vllm, or pplx-decider) settings.
+# The pod starts from a CUDA/Python base image, pip-installs the pinned server packages, checks CUDA,
+# then execs the server. kev, strands-decider, surogate and pplx-decider first download the model snapshot into
+# /models/checkpoint; decider (uvicorn decider.serve_vllm:app) and decision-vllm (vllm serve) let vLLM
+# download it. GPU only.
+decisionModel:
+  # Labels applied only to decision-model resources, merged with extraLabels.
+  extraLabels:
+    app.kubernetes.io/part-of: decision-models
+  # Hugging Face commit to serve. Pin it so restarts serve identical weights; empty = default branch.
+  revision:
+  # Port the server listens on inside the pod. The Service still exposes service.port.
+  containerPort: 8000
+  # pip install invocations, run in order at startup.
+  # Each entry: {packages: [<requirement specifier or pip flag>, ...], indexUrl: <optional --index-url>}
+  pipInstalls: []
+  # Size limit of the /models emptyDir that holds the Hugging Face cache and the checkpoint.
+  modelCacheSize: 100Gi
+  # Existing PVC to mount at /models instead of emptyDir; it must be in inference.serviceNamespace.
+  modelCacheExistingClaim: ""
+  # Extra container env vars in Kubernetes EnvVar form; use this for values from Secrets,
+  # e.g. [{name: KEV_API_KEY, valueFrom: {secretKeyRef: {name: kev-api-key, key: api-key}}}]
+  extraEnv: []
+  # Allow 30 minutes for installs and downloads. Kev overrides the HTTP handler with TCP.
+  startupProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 180
+  # Decision-only defaults; inference.modelServer.deployment overrides take precedence.
+  deployment:
+    runtimeClassName: nvidia
+    strategy:
+      type: Recreate
+    progressDeadlineSeconds: 1800
+    revisionHistoryLimit: 2
+    terminationGracePeriodSeconds: 120
+    tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+    readinessProbe:
+      httpGet:
+        path: /health
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+    livenessProbe:
+      httpGet:
+        path: /health
+        port: http
+      periodSeconds: 30
+      timeoutSeconds: 5
+      failureThreshold: 3
+    # Auto-instrumentation can override the pip-installed model dependencies.
+    podAnnotations:
+      cloudwatch.aws.amazon.com/auto-annotate-python: "false"
+      instrumentation.opentelemetry.io/inject-python: "false"
+
 # Extra labels applied to all resources (pods, deployments, services, etc.)
 extraLabels: {}
 
@@ -81,7 +143,7 @@ inference:
   # graviton runs on ARM64 CPU instances (no GPU/Neuron device plugin), e.g. llama.cpp or CPU vLLM builds.
   accelerator: gpu
 
-  # Framework type: vllm, ray-vllm, triton-vllm, aibrix, lws-vllm, or llama-cpp
+  # Framework type: vllm, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, kev, strands-decider, surogate, decider, decision-vllm, or pplx-decider
   framework:
 
   #Ray Specific Options
@@ -233,11 +295,26 @@ inference:
           path: /health
           port: 8000
       # Optional; rendered when set (vllm deployment; tolerations also apply to nim-container).
+      # Decision-model deployments render all of these, including the "decision-model only" keys.
+      # Unset settings use decisionModel.deployment defaults.
       lifecycle: {} # e.g. {preStop: {exec: {command: ["/bin/sh", "-c", "sleep 15"]}}}
       livenessProbe: {} # e.g. {httpGet: {path: /health, port: 8000}, periodSeconds: 20}
+      # decision-model only; accepts Karpenter or EKS Auto Mode family labels.
+      # An explicit instanceType takes precedence over the family.
+      instanceFamily:
+      nodeAffinity: {} # decision-model only; e.g. {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [...]}}
+      # decision-model only; merged over the decision-model default annotations, which turn off CloudWatch
+      # Application Signals / OpenTelemetry Python auto-instrumentation. Prometheus scraping is enabled
+      # only for decision-vllm and surogate, at /metrics on decisionModel.containerPort.
+      podAnnotations: {}
+      progressDeadlineSeconds: # decision-model only; decision-model default 1800 (package installs + weight download)
       readinessProbe: {} # e.g. {httpGet: {path: /health, port: 8000}, periodSeconds: 10}
-      terminationGracePeriodSeconds: # e.g. 300, so in-flight generations finish before SIGKILL
-      tolerations: [] # e.g. [{key: "nvidia.com/gpu", operator: "Exists", effect: "NoSchedule"}]
+      revisionHistoryLimit: # decision-model only; decision-model default 2
+      runtimeClassName: # decision-model only; default nvidia; set "" to omit
+      strategy: {} # decision-model only; decision-model default {type: Recreate} to free a single-GPU node before the new pod starts
+      terminationGracePeriodSeconds: # decision-model default 120; set 0 for immediate shutdown
+      # Unset/null uses the decision-model GPU toleration; [] explicitly clears tolerations.
+      tolerations: # e.g. [{key: "nvidia.com/gpu", operator: "Exists", effect: "NoSchedule"}]
       # Scheduler for neuron pods (only applied when accelerator=neuron). The
       # k8s-neuron-scheduler extender runs under a scheduler profile whose name
       # varies by cluster — commonly "my-scheduler"; some clusters register it

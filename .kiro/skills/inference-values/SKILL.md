@@ -1,19 +1,25 @@
 ---
 name: inference-values
-description: Author a values-<model>.yaml file for the inference-charts Helm chart. Use when adding a new model (vLLM, Ray-vLLM, LeaderWorkerSet, Triton, AIBrix, NIM, or Neuron) to this repository, including modelParameters conventions, framework selection, GPU sizing, and validation steps.
+description: Author a model values file for the inference-charts Helm chart, including values-decision- presets. Use when adding a new model (vLLM, Ray-vLLM, LeaderWorkerSet, Triton, AIBrix, NIM, Neuron, or a decision server) to this repository, including modelParameters conventions, framework selection, GPU sizing, and validation steps.
 ---
 
 # Add a Model Values File to inference-charts
 
-Every supported model in this repo is one values file: `charts/inference-charts/values-<model>-<framework>.yaml`. Deploying it is `helm install <release> ai-on-eks/inference-charts -f <values-file>`. This skill covers authoring a correct file and validating it before opening a PR.
+Every supported model in this repo has a values file in `charts/inference-charts/`: ordinarily `values-<model>-<framework>.yaml`, or `values-decision-<model>[-<server>].yaml` for decision-model presets. Deploying it is `helm install <release> ai-on-eks/inference-charts -f <values-file>`. This skill covers authoring a correct file and validating it before opening a PR.
 
 ## File Naming
 
-`values-<model-name>-<framework>.yaml`, all kebab-case:
+Use `values-<model-name>-<framework>.yaml` for ordinary model presets and `values-decision-<model-name>[-<server>].yaml` for decision-model presets, all kebab-case:
 
 - Model name: lowercase, dots dropped or kept per existing precedent (`llama-32-1b`, `qwen3-1.7b`, `glm-5-2`), parameter count included when the family has multiple sizes (`llama-3-70b`).
 - Framework suffix: `vllm`, `ray-vllm`, `lws-vllm`, `triton-vllm`, `aibrix`, `diffusers`, `nim-container`, `nim-operator-cache`, `nim-operator-service`. Neuron variants append `-neuron` (`values-llama-31-8b-vllm-neuron.yaml`).
 - S3 staging companions are prefixed `values-s3-copy-` (`values-s3-copy-glm-5-2.yaml`).
+- Decision models use the `values-decision-` prefix to group their files. Drop the suffix when the server matches the model family (`values-decision-kev-27b.yaml`, `values-decision-strands-decider-2b.yaml`, `values-decision-decider-35b-a3b-nvfp4.yaml`); otherwise keep the server suffix (`values-decision-rune-26b-a4b-v3-surogate.yaml`, `values-decision-gemma-4-31b-it-vllm.yaml`, `values-decision-d1-3b-vllm.yaml`).
+- The `decision-` prefix classifies the file. Use the model/server portion for `inference.serviceName` and the Helm release name, e.g. `kev-27b` or `d1-3b-vllm`.
+- Decision presets inherit labels, NVIDIA runtime, deployment settings and health probes
+  from `decisionModel` in `values.yaml`, plus the existing namespace, replica and GPU defaults.
+  Keep only model-specific overrides in the preset. Kev replaces inherited HTTP probe handlers with
+  TCP using `httpGet: null`. Driver libraries are supplied by the NVIDIA runtime.
 
 ## Choose a Framework
 
@@ -25,12 +31,15 @@ Every supported model in this repo is one values file: `charts/inference-charts/
 | Triton front-end required                                     | `triton-vllm`                            | `triton-vllm-deployment.yaml`                       |
 | AIBrix runtime                                                | `aibrix`                                 | `vllm-deployment.yaml` (adds `--served-model-name`) |
 | Image generation                                              | `diffusers`                              | `diffusers-deployment.yaml`                         |
+| Decision model with its own Python server (Kev, Strands)      | `kev` / `strands-decider`                | `decision-model-deployment.yaml`                    |
+| Decision model on Surogate, Decider, or stock vLLM            | `surogate` / `decider` / `decision-vllm` | `decision-model-deployment.yaml`                    |
+| Perplexity native decision checkpoint (noncausal attention)  | `pplx-decider`                          | `decision-model-deployment.yaml` + chart HTTP adapter |
 | NVIDIA NIM                                                    | `nim-container` / NIM operator values    | `nim-*.yaml`                                        |
 | Trainium/Inferentia                                           | any vllm variant + `accelerator: neuron` | same, neuron resources                              |
 
 ## The modelParameters Contract (most common mistake)
 
-`modelParameters` keys are **camelCase** and are converted by `templates/_helpers.tpl` (`inference-charts.modelParameters`) into `vllm serve` CLI flags:
+`modelParameters` keys are **camelCase** and are converted by `templates/_helpers.tpl` (`inference-charts.modelParameters`) into the selected server's CLI flags:
 
 - Every key is kebab-cased into a flag: `maxModelLen: 131072` → `--max-model-len 131072`.
 - Booleans render as bare flags: `enablePrefixCaching: true` → `--enable-prefix-caching`; `false` omits the flag entirely.
@@ -71,7 +80,9 @@ Parser names change between vLLM releases — confirm with `vllm serve --help` i
 2. Fit against per-node GPU memory: g6e.48xlarge = 8× L40S (384 GB), p5.48xlarge = 8× H100 (640 GB), p5en.48xlarge = 8× H200 (1128 GB).
 3. Prefer the CHEAPEST instance the model fits on with KV-cache headroom (~20%+ beyond weights). Don't put a 13B model on a P-family node.
 4. If it doesn't fit one node → `lws-vllm` with `pipelineParallelSize` = node count.
-5. Always pin `instanceType` under `deployment:` — it becomes a `nodeSelector` and helps Karpenter provision correctly.
+5. Pin `instanceType` under `deployment:` when the model needs an exact size. Decision presets can instead
+   use `instanceFamily` for flexible sizing across Karpenter and EKS Auto Mode. Avoid specifying both:
+   `instanceType` takes precedence. Extra required `nodeAffinity` terms are combined with the family.
 
 ## Image
 
@@ -85,6 +96,15 @@ image:
 
 Check the model's minimum vLLM version (new architectures land in specific releases) against the DLC tag.
 
+For native `pplx-decider` presets, use the pinned Python 3.12 image and the CUDA PyTorch packages
+specified by the checkpoint's `requirements.txt`. Pin both the model revision and package versions.
+The checkpoint includes its own inference source; the chart's HTTP adapter imports that source.
+Use native `modelParameters` (`mode`, `maxLength`, `batchTokens`, `cpuThreads`), without vLLM flags.
+Keep the API cluster-internal and use HTTP `/health` probes. CUDA 13 wheels need an R580-or-newer driver.
+Use the full Python Bookworm image, which includes the compiler and C headers Triton needs on
+first inference. The slim image lacks these dependencies, and runtime `apt` installs cannot
+drop privileges with the chart's default dropped Linux capabilities.
+
 ## Large Models: S3 Model Copy
 
 For weights over ~100 GB, add a companion `values-s3-copy-<model>.yaml` using the `s3ModelCopy` block (see `values-s3-copy-glm-5-2.yaml`) so pods pull from S3 instead of re-downloading from HF Hub on every scale-out. Set `requireLocalNvme: true` and `storageSize` ≥ `fileWorkers × largest-shard-GB`.
@@ -94,26 +114,29 @@ For weights over ~100 GB, add a companion `values-s3-copy-<model>.yaml` using th
 ```bash
 cd charts/inference-charts
 
+# Select the filename using the naming rules above, including the decision prefix when applicable.
+values_file="values-<model>-<framework>.yaml"
+
 # 1. Lint
-helm lint . -f values-<model>-<framework>.yaml
+helm lint . -f "$values_file"
 
-# 2. Render and inspect the exact vllm serve command
-helm template test . -f values-<model>-<framework>.yaml | grep -A2 "vllm serve"
+# 2. Render and inspect the server command
+helm template test . -f "$values_file" | grep -E "exec |vllm serve"
 
-# 3. Confirm nodeSelector pin rendered
-helm template test . -f values-<model>-<framework>.yaml | grep -A1 nodeSelector
+# 3. Confirm the instance selector or family affinity rendered
+helm template test . -f "$values_file" | grep -A15 -E "nodeSelector:|nodeAffinity:"
 ```
 
 Verify in the rendered output:
 
 - [ ] Every `modelParameters` key became the intended `--flag` (kebab-case, booleans bare)
-- [ ] `--tensor-parallel-size` matches the GPU request
+- [ ] For vLLM, `--tensor-parallel-size` matches the GPU request; native decision servers do not receive this flag
 - [ ] Parser names valid for the pinned image's vLLM version
-- [ ] `nodeSelector: node.kubernetes.io/instance-type: <instance>` present
+- [ ] Exact `instanceType` renders a node selector; decision `instanceFamily` renders both label alternatives
 - [ ] GPU requests == limits
-- [ ] `serviceName` kebab-case and matches the file name
+- [ ] `serviceName` is kebab-case and matches the model/server portion of the file name, excluding `values-` or `values-decision-` and `.yaml`
 
-Then update `charts/inference-charts/README.md` — add the model under **Supported Models** in the correct section (Language / Diffusion / NIM / Neuron), alphabetized with the existing entries.
+Then update `charts/inference-charts/README.md` — add the model under **Supported Models** in the correct section (Language / Decision / Diffusion / NIM / Neuron), alphabetized with the existing entries.
 
 ## PR Conventions
 

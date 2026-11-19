@@ -1,0 +1,56 @@
+# Perplexity Decider v1.3 (27B), served by the native pplx_decider library on a
+# G7e Blackwell GPU with Bottlerocket. The BF16 weights occupy about 49 GiB.
+# https://huggingface.co/perplexity-ai/pplx-decider-v1.3
+#
+# The checkpoint has noncausal attention and a separate decision readout head.
+# Use the chart's native HTTP adapter, which preserves the v1.3 decision protocol.
+# CUDA 13 wheels require an NVIDIA R580 or newer host driver.
+model: perplexity-ai/pplx-decider-v1.3
+
+# Native adapter flags (camelCase -> --kebab-case). The adapter defaults to the reference
+# path and separate-question mode, preserving calibrated decisions and Locate semantics.
+modelParameters:
+  maxLength: 8192
+  batchTokens: 8192
+
+extraLabels:
+  app.kubernetes.io/name: pplx-decider-v1-3
+  app.kubernetes.io/version: "pplx-decider-0.5.0"
+
+decisionModel:
+  revision: 9c2ebb27470d3dec2ad7ab727727e40d142c7213
+  modelCacheSize: 150Gi
+  pipInstalls:
+    - indexUrl: https://download.pytorch.org/whl/cu130
+      packages:
+        - torch==2.14.0
+        - torchvision==0.29.0
+    - packages:
+        - transformers==5.17.0
+        - safetensors==0.8.0
+        - pillow==12.3.0
+        - huggingface-hub==1.31.0
+        - fastapi==0.163.1
+        - uvicorn==0.54.0
+
+inference:
+  serviceName: pplx-decider-v1-3
+  framework: pplx-decider
+
+  modelServer:
+    image:
+      repository: python
+      # The full image includes the compiler and headers required by Triton.
+      tag: 3.12-bookworm@sha256:4209fae09a3e20afd863e528bfddc235da5fd5977983e1996cd54cc9a72e6267
+    deployment:
+      instanceFamily: g7e
+      sharedMemory: 8Gi
+      resources:
+        gpu:
+          requests:
+            cpu: "8"
+            memory: 80Gi
+            ephemeral-storage: 80Gi
+          limits:
+            memory: 112Gi
+            ephemeral-storage: 180Gi
