@@ -185,6 +185,8 @@ The following table lists the configurable parameters of the inference-charts ch
 | `inference.modelServer.pythonVersion`                                    | Python version (for Ray deployments)                                                | Not set                                                                     |
 | `inference.modelServer.env`                                              | Custom environment variables                                                        | `{}`                                                                        |
 | `inference.modelServer.deployment.replicas`                              | Number of replicas                                                                  | `1`                                                                         |
+| `inference.modelServer.deployment.strategy`                             | Deployment update strategy (vLLM and AIBrix)                                        | Kubernetes default (`RollingUpdate`)                                        |
+| `inference.modelServer.deployment.progressDeadlineSeconds`              | Rollout progress deadline (vLLM and AIBrix)                                         | Kubernetes default (`600`)                                                  |
 | `inference.modelServer.deployment.minReplicas`                           | Minimum number of replicas (for Ray)                                                | `1`                                                                         |
 | `inference.modelServer.deployment.maxReplicas`                           | Maximum number of replicas (for Ray)                                                | `2`                                                                         |
 | `inference.modelServer.deployment.instanceType`                          | Node selector for instance type                                                     | Not set                                                                     |
@@ -257,7 +259,9 @@ The chart includes pre-configured values files for the following models:
 
 #### Language Models
 
+- **Amazon Ergo**: `values-amazon-ergo-vllm.yaml` (VLLM)
 - **DeepSeek R1 Distill Llama 8B**: `values-deepseek-r1-distill-llama-8b-ray-vllm-gpu.yaml` (Ray-VLLM)
+- **DeepSeek V4.1 Flash**: `values-deepseek-v4-1-flash-vllm-h100.yaml` (VLLM)
 - **GLM-4.5-Air**: `values-glm-4-5-air-vllm.yaml` (VLLM)
 - **GLM-5.2**: `values-glm-5-2-vllm.yaml` (VLLM)
 - **Llama 3.2 1B**: `values-llama-32-1b-vllm.yaml` (VLLM), `values-llama-32-1b-ray-vllm.yaml` (Ray-VLLM),

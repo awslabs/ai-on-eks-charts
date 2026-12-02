@@ -12,6 +12,13 @@ metadata:
     {{- include "inference-charts.extraLabels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.inference.modelServer.deployment.replicas }}
+  {{- with .Values.inference.modelServer.deployment.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.inference.modelServer.deployment.progressDeadlineSeconds }}
+  progressDeadlineSeconds: {{ . }}
+  {{- end }}
   selector:
     matchLabels:
       "app.kubernetes.io/component": "{{.Values.inference.serviceName}}"
