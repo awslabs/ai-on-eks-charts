@@ -115,6 +115,8 @@ inference:
       tag: latest
     deployment:
       replicas: 1
+      strategy: {} # vLLM/AIBrix Deployment strategy; e.g. {type: Recreate}
+      progressDeadlineSeconds: # vLLM/AIBrix Deployment rollout deadline; Kubernetes defaults to 600
       maxReplicas: 2
       minReplicas: 1
       sharedMemory: 1Gi

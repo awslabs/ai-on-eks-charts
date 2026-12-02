@@ -1,0 +1,53 @@
+# https://recipes.vllm.ai/deepseek-ai/DeepSeek-V4.1-Flash?hardware=h100
+model: deepseek-ai/DeepSeek-V4.1-Flash-1017
+
+extraLabels:
+  ai.eks.amazonaws.com/name: deepseek-v4-1-flash-vllm
+
+modelParameters:
+  tokenizerMode: deepseek_v41
+  engramConfig: >-
+    '{"cpu_offload":true}'
+  maxNumBatchedTokens: 4096
+  tensorParallelSize: 8
+  toolCallParser: deepseek_v41
+  enableAutoToolChoice: true
+  reasoningParser: deepseek_v41
+  mmEncoderTpMode: data
+
+inference:
+  serviceName: deepseek-v4-1-flash-vllm
+  serviceNamespace: default
+  accelerator: gpu
+  framework: vllm
+  modelServer:
+    image:
+      repository: public.ecr.aws/deep-learning-containers/vllm
+      tag: server-cuda-v2.9.1-soci
+    env:
+      VLLM_ENGINE_READY_TIMEOUT_S: "3600"
+      VLLM_USE_V2_MODEL_RUNNER: "1"
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      VLLM_USE_RUST_FRONTEND: "1"
+    deployment:
+      instanceType: p5.48xlarge
+      strategy:
+        type: Recreate
+      progressDeadlineSeconds: 7200
+      sharedMemory: 50Gi
+      resources:
+        gpu:
+          requests:
+            nvidia.com/gpu: 8
+          limits:
+            nvidia.com/gpu: 8
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      startupProbe:
+        failureThreshold: 600
+        periodSeconds: 10
+        httpGet:
+          path: /health
+          port: 8000
