@@ -1,0 +1,71 @@
+# https://recipes.vllm.ai/Amazon-FMR/Ergo?hardware=b300&preset=b300_tp8
+model: Amazon-FMR/Ergo
+
+extraLabels:
+  ai.eks.amazonaws.com/name: ergo-vllm
+
+modelParameters:
+  tensorParallelSize: "8"
+  dataParallelSize: "1"
+  enableExpertParallel: true
+  moeBackend: deep_gemm_mega_moe
+  attentionBackend: FLASHINFER
+  attentionConfig: >-
+    '{"disable_flashinfer_q_quantization":true,"use_trtllm_attention":true,"flashinfer_balanced_decode":true,"flash_attn_balanced_decode":true}'
+  kvCacheDtype: fp8
+  kvCacheDtypeSkipLayers: sliding_window
+  maxModelLen: "1048576"
+  overrideGenerationConfig: >-
+    '{"max_new_tokens":131072}'
+  maxNumSeqs: "64"
+  maxNumBatchedTokens: "8192"
+  asyncScheduling: true
+  enableBatchShardedSampling: true
+  enablePrefixCaching: true
+  enableAutoToolChoice: true
+  toolCallParser: ergo
+  toolStrictLevel: function
+  reasoningParser: ergo
+  speculativeConfig: >-
+    '{"method":"dspark","model":"Amazon-FMR/Ergo-dspark","num_speculative_tokens":8,"attention_backend":"FLASH_ATTN","draft_sample_method":"probabilistic","rejection_sample_method":"block"}'
+  draftKvPool: true
+
+inference:
+  serviceName: ergo-vllm
+  serviceNamespace: default
+  accelerator: gpu
+  framework: vllm
+
+  modelServer:
+    image:
+      repository: vllm/vllm-openai
+      tag: amazon-fmr-ergo
+    env:
+      VLLM_USE_RUST_FRONTEND: "1"
+      VLLM_ENGINE_READY_TIMEOUT_S: "1800"
+      VLLM_ERGO_SP_FUSED_ALL_GATHER_MIN_ROWS: "2048"
+      VLLM_ENABLE_GEMM_RS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    deployment:
+      # Each replica uses all eight GPUs. Do not provision a second node to surge.
+      strategy:
+        type: Recreate
+      progressDeadlineSeconds: 7200
+      sharedMemory: 50Gi
+      resources:
+        gpu:
+          requests:
+            nvidia.com/gpu: 8
+          limits:
+            nvidia.com/gpu: 8
+      instanceType: p6-b300.48xlarge
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      startupProbe:
+        failureThreshold: 600
+        periodSeconds: 10
+        httpGet:
+          path: /health
+          port: 8000
