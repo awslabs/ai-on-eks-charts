@@ -1,4 +1,4 @@
-# MXFP4 checkpoint on one 8-GPU B300 node, using vLLM's Ergo B300 TP8/EP8 recipe.
+# https://recipes.vllm.ai/Amazon-FMR/Ergo?hardware=b300&preset=b300_tp8
 model: Amazon-FMR/Ergo
 
 extraLabels:
@@ -6,6 +6,7 @@ extraLabels:
 
 modelParameters:
   tensorParallelSize: "8"
+  dataParallelSize: "1"
   enableExpertParallel: true
   moeBackend: deep_gemm_mega_moe
   attentionBackend: FLASHINFER
@@ -13,7 +14,9 @@ modelParameters:
     '{"disable_flashinfer_q_quantization":true,"use_trtllm_attention":true,"flashinfer_balanced_decode":true,"flash_attn_balanced_decode":true}'
   kvCacheDtype: fp8
   kvCacheDtypeSkipLayers: sliding_window
-  maxModelLen: "131072"
+  maxModelLen: "1048576"
+  overrideGenerationConfig: >-
+    '{"max_new_tokens":131072}'
   maxNumSeqs: "64"
   maxNumBatchedTokens: "8192"
   asyncScheduling: true
@@ -23,6 +26,9 @@ modelParameters:
   toolCallParser: ergo
   toolStrictLevel: function
   reasoningParser: ergo
+  speculativeConfig: >-
+    '{"method":"dspark","model":"Amazon-FMR/Ergo-dspark","num_speculative_tokens":8,"attention_backend":"FLASH_ATTN","draft_sample_method":"probabilistic","rejection_sample_method":"block"}'
+  draftKvPool: true
 
 inference:
   serviceName: ergo-vllm
