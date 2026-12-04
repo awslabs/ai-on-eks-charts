@@ -1,0 +1,24 @@
+model: Qwen/Qwen3-1.7B
+
+modelParameters:
+  contextLength: 8192
+  reasoningParser: qwen3
+
+inference:
+  serviceName: qwen3-1-7b-sglang
+  serviceNamespace: default
+  accelerator: gpu
+  framework: sglang
+
+  modelServer:
+    image:
+      repository: public.ecr.aws/deep-learning-containers/sglang
+      tag: server-cuda-v1.5.1-soci
+    deployment:
+      instanceType: g6.xlarge
+      resources:
+        gpu:
+          requests:
+            cpu: 2
+            memory: 8Gi
+            ephemeral-storage: 10Gi

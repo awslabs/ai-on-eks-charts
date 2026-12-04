@@ -10,6 +10,7 @@ Inferentia/Trainium) hardware.
 The chart supports the following deployment types:
 
 - GPU-based VLLM deployments
+- GPU-based SGLang deployments
 - GPU-based Ray-VLLM deployments
 - GPU-based Triton-VLLM deployments
 - GPU-based AIBrix deployments
@@ -33,6 +34,12 @@ The chart supports the following deployment types:
 - Simpler architecture, faster startup
 - Uses `vllm/vllm-openai` image
 - Suitable for single-node inference
+
+**SGLang Deployments** (`framework: sglang`):
+
+- One Kubernetes Deployment and Service per model, with one or more NVIDIA GPUs on each replica's node
+- Uses a pinned [AWS Deep Learning Container for SGLang](https://aws.github.io/deep-learning-containers/reference/available_images/#sglang) in the model presets
+- Serves OpenAI-compatible chat and image generation APIs, with startup and readiness health checks
 
 **Ray-VLLM Deployments** (`framework: ray-vllm`):
 
@@ -176,7 +183,7 @@ The following table lists the configurable parameters of the inference-charts ch
 |--------------------------------------------------------------------------|-------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
 | `global.image.pullPolicy`                                                | Global image pull policy                                                            | `IfNotPresent`                                                              |
 | `inference.accelerator`                                                  | Accelerator type to use (gpu, neuron, or graviton)                                  | `gpu`                                                                       |
-| `inference.framework`                                                    | Framework type to use (vllm, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, diffusers, nim-container, or nim-operator) | `vllm`                                                                      |
+| `inference.framework`                                                    | Framework type to use (vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, diffusers, nim-container, or nim-operator) | Not set                                                                    |
 | `inference.serviceName`                                                  | Name of the inference service                                                       | `inference`                                                                 |
 | `inference.serviceNamespace`                                             | Namespace for the inference service                                                 | `default`                                                                   |
 | `inference.modelServer.image.repository`                                 | Model server image repository                                                       | `vllm/vllm-openai`                                                          |
@@ -191,11 +198,11 @@ The following table lists the configurable parameters of the inference-charts ch
 | `inference.modelServer.deployment.topologySpreadConstraints.enabled`     | Enable topology spread constraints                                                  | `true`                                                                      |
 | `inference.modelServer.deployment.topologySpreadConstraints.constraints` | List of topology spread constraints                                                 | See default configuration                                                   |
 | `inference.modelServer.deployment.podAffinity.enabled`                   | Enable pod affinity                                                                 | `true`                                                                      |
-| `inference.modelServer.deployment.lifecycle`                             | Lifecycle hooks for the vLLM container (e.g. preStop)                               | `{}`                                                                        |
-| `inference.modelServer.deployment.livenessProbe`                         | Liveness probe for vLLM or llama.cpp (llama.cpp defaults to `/health`)              | `{}`                                                                        |
-| `inference.modelServer.deployment.readinessProbe`                        | Readiness probe for vLLM or llama.cpp (llama.cpp defaults to `/health`)             | `{}`                                                                        |
-| `inference.modelServer.deployment.terminationGracePeriodSeconds`         | Termination grace period for the vLLM pod                                           | Not set                                                                     |
-| `inference.modelServer.deployment.tolerations`                           | Pod tolerations (vLLM, llama.cpp, and NIM container)                                | `[]`                                                                        |
+| `inference.modelServer.deployment.lifecycle`                             | Lifecycle hooks for the vLLM or SGLang container (e.g. preStop)                   | `{}`                                                                        |
+| `inference.modelServer.deployment.livenessProbe`                         | Optional liveness probe for vLLM, SGLang, or llama.cpp (llama.cpp defaults to `/health`) | `{}`                                                                        |
+| `inference.modelServer.deployment.readinessProbe`                        | Readiness probe for vLLM, SGLang, or llama.cpp (SGLang and llama.cpp default to `/health`) | `{}`                                                                        |
+| `inference.modelServer.deployment.terminationGracePeriodSeconds`         | Termination grace period for the vLLM or SGLang pod                                 | Not set                                                                     |
+| `inference.modelServer.deployment.tolerations`                           | Pod tolerations (vLLM, SGLang, llama.cpp, and NIM container)                        | `[]`                                                                        |
 | `llamaCpp.startupProbe`                                                  | llama.cpp startup health check; allows up to 30 minutes for model download         | `/health`, every 10s, 180 failures                                         |
 | `inference.rayOptions.rayVersion`                                        | Ray version to use                                                                  | `2.47.0`                                                                    |
 | `inference.rayOptions.autoscaling.enabled`                               | Enable Ray native autoscaling                                                       | `false`                                                                     |
@@ -236,6 +243,12 @@ The chart provides configuration for various model parameters:
 | `modelParameters.pipeline`                  | Pipeline type for diffusers framework | Not set                     |
 
 **Note**: Model parameters, including YAML numbers, are converted to command-line arguments in kebab-case (e.g. `maxNumSeqs` becomes `--max-num-seqs`). Boolean `true` emits a flag, `false` omits it. For diffusers deployments, `pipeline` specifies the diffusion pipeline type. For llama.cpp, no vLLM-only tensor parallel flag is added automatically.
+
+For SGLang language models, use [SGLang server arguments](https://docs.sglang.io/docs/advanced_features/server_arguments) such as `contextLength`, `memFractionStatic`, or `enableMetrics`, not their vLLM equivalents. The chart sets `--tensor-parallel-size` to the container's `nvidia.com/gpu` limit unless `tensorParallelSize` or `tpSize` is supplied.
+
+For [SGLang Diffusion](https://docs.sglang.io/docs/sglang-diffusion/api/cli.md), set `modelParameters.modelType: diffusion`. The chart uses `--num-gpus` instead of the language server's tensor-parallel flag, defaulting to the GPU limit unless `numGpus` is set. GPU overrides must fit the allocated GPUs.
+
+To set the weights path explicitly with either mode, use `modelPath`; the API then uses `model` as the served name unless `modelParameters.servedModelName` is set.
 
 ### Ray GCS High Availability Parameters
 
@@ -278,6 +291,7 @@ The chart includes pre-configured values files for the following models:
 - **Stable Diffusion XL Base 1.0**: `values-stable-diffusion-xl-base-1-diffusers.yaml` (Diffusers)
 - **Latent Diffusion**: `values-latent-diffusion-diffusers.yaml` (Diffusers)
 - **OmniGen**: `values-omni-gen-diffusers.yaml` (Diffusers)
+- **Z-Image-Turbo**: [values-z-image-turbo-sglang.yaml](models/sglang/diffusion/values-z-image-turbo-sglang.yaml) (SGLang Diffusion)
 
 #### NVIDIA NIM Models deployed with standalone NIM containers
 
@@ -623,6 +637,65 @@ s3ModelCopy:
 - In stream mode, memory ≈ `fileWorkers × downloadWorkers × downloadChunkSize`.
 
 ## Examples
+
+### Deploy SGLang on EKS
+
+SGLang model presets live under [`models/sglang/`](models/sglang/), split into [`autoregressive/`](models/sglang/autoregressive/) for language models and [`diffusion/`](models/sglang/diffusion/) for image generation models.
+
+Use an EKS node pool with the instance type listed by the preset, an NVIDIA driver compatible with CUDA 13.0 (R580 or newer), and `nvidia.com/gpu` advertised by the NVIDIA device plugin. Ensure the nodes have enough disk space for the unpacked image and model weights; the weights are downloaded at startup and aren't persisted across pod replacements. If the GPU node pool is tainted, set `inference.modelServer.deployment.tolerations` to match.
+
+| Model | EKS instance type | GPUs per replica | Hugging Face access | Values file |
+| --- | --- | --- | --- | --- |
+| Qwen3 1.7B | `g6.xlarge` | 1 × L4 (24 GB) | Public | [values-qwen3-1.7b-sglang.yaml](models/sglang/autoregressive/values-qwen3-1.7b-sglang.yaml) |
+| Llama 3.1 8B Instruct | `g6e.2xlarge` | 1 × L40S (48 GB) | Gated | [values-llama-31-8b-instruct-sglang.yaml](models/sglang/autoregressive/values-llama-31-8b-instruct-sglang.yaml) |
+| Qwen3 30B-A3B | `g6e.12xlarge` | 4 × L40S (48 GB each), tensor parallel | Public | [values-qwen3-30b-a3b-sglang.yaml](models/sglang/autoregressive/values-qwen3-30b-a3b-sglang.yaml) |
+
+For Llama, request access to the [model on Hugging Face](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct) and create the [`hf-token` secret](#create-hugging-face-token-secret-gated-models-only) in the model's namespace. The Qwen presets do not require a token.
+
+From the repository root, install the small public preset:
+
+```bash
+helm upgrade --install qwen3-1-7b-sglang charts/inference-charts -n default \
+  -f charts/inference-charts/models/sglang/autoregressive/values-qwen3-1.7b-sglang.yaml
+kubectl -n default rollout status deployment/qwen3-1-7b-sglang --timeout=40m
+kubectl -n default port-forward svc/qwen3-1-7b-sglang 8000:8000
+```
+
+From another terminal, list the served model and send a chat completion:
+
+```bash
+curl -fsS http://localhost:8000/v1/models
+curl -fsS http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"Qwen/Qwen3-1.7B","messages":[{"role":"user","content":"What is Amazon EKS?"}],"chat_template_kwargs":{"enable_thinking":false},"max_tokens":128}'
+```
+
+To try another language model preset, use its values file, its `inference.serviceName` for the rollout and port-forward commands, and the model ID returned by `/v1/models`. Each replica needs all requested GPUs on one node. Updates release one replica's GPUs before starting its replacement, so a single-replica service is unavailable until the new pod is ready.
+
+Remove the example when finished: `helm uninstall qwen3-1-7b-sglang -n default`.
+
+#### Generate an image with Z-Image-Turbo
+
+The public [Z-Image-Turbo preset](models/sglang/diffusion/values-z-image-turbo-sglang.yaml) uses SGLang Diffusion on one NVIDIA L40S (48 GB) in a `g6e.2xlarge` node. It needs no Hugging Face token. Provision enough node disk space for the container image and the model download.
+
+```bash
+helm upgrade --install z-image-turbo-sglang charts/inference-charts -n default \
+  -f charts/inference-charts/models/sglang/diffusion/values-z-image-turbo-sglang.yaml
+kubectl -n default rollout status deployment/z-image-turbo-sglang --timeout=40m
+kubectl -n default port-forward svc/z-image-turbo-sglang 8001:8000
+```
+
+From another terminal, send a prompt and decode the response into a local PNG (requires `jq`):
+
+```bash
+set -o pipefail
+curl -fsS http://localhost:8001/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"Tongyi-MAI/Z-Image-Turbo","prompt":"A watercolor painting of a lighthouse on a misty coast","size":"768x768","response_format":"b64_json","output_format":"png"}' \
+  | jq -er '.data[0].b64_json' | base64 -d > lighthouse.png
+```
+
+Remove the example when finished: `helm uninstall z-image-turbo-sglang -n default`.
 
 ### Deploy GPU Ray-VLLM with DeepSeek R1 Distill Llama 8B model
 
