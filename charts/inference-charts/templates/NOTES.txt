@@ -34,7 +34,18 @@ The following service is available:
   http://{{ .Release.Name }}-{{ .Values.inference.accelerator }}-ray-vllm:{{ .Values.service.port }}/v1/chat/completions
 {{- end }}
 
-{{- if eq .Values.inference.framework "nim-container" }}
+{{- if eq .Values.inference.framework "sglang" }}
+SGLang Service:
+  $ kubectl -n {{ .Values.inference.serviceNamespace }} rollout status deployment/{{ .Values.inference.serviceName }}
+  $ kubectl -n {{ .Values.inference.serviceNamespace }} port-forward svc/{{ .Values.inference.serviceName }} 8000:{{ .Values.service.port }}
+
+  List served models: curl http://localhost:8000/v1/models
+{{- if eq ((.Values.modelParameters | default dict).modelType | default "llm") "diffusion" }}
+  OpenAI-compatible image endpoint: http://localhost:8000/v1/images/generations
+{{- else }}
+  OpenAI-compatible chat endpoint: http://localhost:8000/v1/chat/completions
+{{- end }}
+{{- else if eq .Values.inference.framework "nim-container" }}
 NVIDIA NIM Container Deployment:
 
 Service: {{ .Values.inference.serviceName }}
@@ -138,7 +149,7 @@ Available API endpoints:
 No inference service was enabled. Please set both accelerator and framework values:
 
 - inference.accelerator: gpu, neuron, or graviton
-- inference.framework: vllm, ray-vllm, triton-vllm, diffusers, lws-vllm, aibrix, llama-cpp, nim-container, or nim-operator
+- inference.framework: vllm, sglang, ray-vllm, triton-vllm, diffusers, lws-vllm, aibrix, llama-cpp, nim-container, or nim-operator
 
 For example:
   $ helm upgrade {{ .Release.Name }} . --set inference.accelerator=gpu --set inference.framework=vllm

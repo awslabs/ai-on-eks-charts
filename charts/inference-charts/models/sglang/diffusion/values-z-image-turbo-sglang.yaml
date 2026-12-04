@@ -1,0 +1,27 @@
+model: Tongyi-MAI/Z-Image-Turbo
+
+modelParameters:
+  modelType: diffusion
+  warmupMode: server
+  warmupResolutions: 768x768
+
+inference:
+  serviceName: z-image-turbo-sglang
+  serviceNamespace: default
+  accelerator: gpu
+  framework: sglang
+
+  modelServer:
+    image:
+      repository: public.ecr.aws/deep-learning-containers/sglang
+      tag: server-cuda-v1.5.1-soci
+    deployment:
+      instanceType: g6e.2xlarge
+      startupProbe:
+        failureThreshold: 180
+      resources:
+        gpu:
+          requests:
+            cpu: 4
+            memory: 32Gi
+            ephemeral-storage: 70Gi

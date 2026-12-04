@@ -1,0 +1,25 @@
+model: meta-llama/Llama-3.1-8B-Instruct
+
+modelParameters:
+  contextLength: 8192
+
+inference:
+  serviceName: llama-31-8b-instruct-sglang
+  serviceNamespace: default
+  accelerator: gpu
+  framework: sglang
+
+  modelServer:
+    image:
+      repository: public.ecr.aws/deep-learning-containers/sglang
+      tag: server-cuda-v1.5.1-soci
+    deployment:
+      instanceType: g6e.2xlarge
+      startupProbe:
+        failureThreshold: 180
+      resources:
+        gpu:
+          requests:
+            cpu: 4
+            memory: 24Gi
+            ephemeral-storage: 25Gi
