@@ -6,7 +6,7 @@ other machine learning inference services.
 
 ## Features
 
-- **Multiple Inference Engines**: Support for vLLM, Ray, Triton, and Diffusers
+- **Multiple Inference Engines**: Support for vLLM, SGLang, Ray, Triton, and Diffusers
 - **Model Variety**: Pre-configured charts for popular models including:
     - Llama 2/3/3.1/3.2 series
     - DeepSeek R1 Distill
@@ -61,6 +61,7 @@ helm install qwen3-1-7b ai-on-eks/inference-charts \
 ## Inference Engines
 
 - **vLLM**: High-throughput LLM serving
+- **[SGLang](charts/inference-charts/README.md#deploy-sglang-on-eks)**: Single-node NVIDIA GPU serving for language and image generation models
 - **Ray + vLLM**: Distributed inference with Ray
 - **Triton + vLLM**: NVIDIA Triton integration
 - **Diffusers**: Hugging Face diffusion models
@@ -76,7 +77,7 @@ helm install qwen3-1-7b ai-on-eks/inference-charts \
 
 ## Configuration
 
-Each model has its own values file in `charts/inference-charts/`. Key configuration options include:
+Find SGLang values files under [`charts/inference-charts/models/sglang/`](charts/inference-charts/models/sglang/). Existing presets for other inference engines remain in [`charts/inference-charts/`](charts/inference-charts/). Key configuration options include:
 
 - **Resource allocation**: CPU, memory, and GPU requirements
 - **Model parameters**: Model path, quantization, tensor parallelism

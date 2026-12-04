@@ -1,0 +1,30 @@
+model: Qwen/Qwen3-30B-A3B
+
+modelParameters:
+  contextLength: 8192
+  reasoningParser: qwen3
+
+inference:
+  serviceName: qwen3-30b-a3b-sglang
+  serviceNamespace: default
+  accelerator: gpu
+  framework: sglang
+
+  modelServer:
+    image:
+      repository: public.ecr.aws/deep-learning-containers/sglang
+      tag: server-cuda-v1.5.1-soci
+    deployment:
+      instanceType: g6e.12xlarge
+      sharedMemory: 8Gi
+      startupProbe:
+        failureThreshold: 180
+      resources:
+        gpu:
+          requests:
+            cpu: 8
+            memory: 64Gi
+            ephemeral-storage: 80Gi
+            nvidia.com/gpu: 4
+          limits:
+            nvidia.com/gpu: 4

@@ -81,7 +81,7 @@ inference:
   # graviton runs on ARM64 CPU instances (no GPU/Neuron device plugin), e.g. llama.cpp or CPU vLLM builds.
   accelerator: gpu
 
-  # Framework type: vllm, ray-vllm, triton-vllm, aibrix, lws-vllm, or llama-cpp
+  # Framework type: vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, diffusers, nim-container, or nim-operator
   framework:
 
   #Ray Specific Options
@@ -232,7 +232,7 @@ inference:
         httpGet:
           path: /health
           port: 8000
-      # Optional; rendered when set (vllm deployment; tolerations also apply to nim-container).
+      # Optional lifecycle, health, and scheduling overrides for standalone backends.
       lifecycle: {} # e.g. {preStop: {exec: {command: ["/bin/sh", "-c", "sleep 15"]}}}
       livenessProbe: {} # e.g. {httpGet: {path: /health, port: 8000}, periodSeconds: 20}
       readinessProbe: {} # e.g. {httpGet: {path: /health, port: 8000}, periodSeconds: 10}
