@@ -29,5 +29,6 @@ jobs:
         run: helm plugin install https://github.com/helm-unittest/helm-unittest --version v0.8.2
       - name: Run chart regression tests
         run: |
+          bash charts/inference-charts/tests/check-schema.sh
           helm unittest charts/inference-charts
           helm unittest charts/benchmark-charts

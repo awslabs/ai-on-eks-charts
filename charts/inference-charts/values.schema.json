@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AI on EKS inference chart values",
+  "type": "object",
+  "definitions": {
+    "dnsLabel": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    },
+    "replicas": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "parallelSize": {
+      "anyOf": [
+        {"type": "integer", "minimum": 1},
+        {"type": "string", "pattern": "^[0-9]*[1-9][0-9]*$"}
+      ]
+    },
+    "tokenSecret": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+        },
+        "envFrom": {"type": "boolean"}
+      }
+    }
+  },
+  "properties": {
+    "inference": {
+      "type": "object",
+      "properties": {
+        "framework": {
+          "description": "Inference runtime. Omit it for a model-copy job or to disable serving.",
+          "enum": [null, "", "vllm", "ray-vllm", "triton-vllm", "aibrix", "lws-vllm", "diffusers", "llama-cpp", "nim-container", "nim-operator"]
+        },
+        "accelerator": {"enum": ["gpu", "neuron", "graviton"]},
+        "serviceName": {"$ref": "#/definitions/dnsLabel"},
+        "serviceNamespace": {"$ref": "#/definitions/dnsLabel"},
+        "modelServer": {
+          "type": "object",
+          "properties": {
+            "deployment": {
+              "type": "object",
+              "properties": {
+                "replicas": {"$ref": "#/definitions/replicas"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "modelParameters": {
+      "type": ["object", "null"],
+      "properties": {
+        "tensorParallelSize": {"$ref": "#/definitions/parallelSize"},
+        "pipelineParallelSize": {"$ref": "#/definitions/parallelSize"}
+      }
+    },
+    "hfTokenSecret": {"$ref": "#/definitions/tokenSecret"},
+    "s3ModelCopy": {
+      "type": "object",
+      "properties": {"hfTokenSecret": {"$ref": "#/definitions/tokenSecret"}}
+    },
+    "nimService": {
+      "type": "object",
+      "properties": {"replicas": {"$ref": "#/definitions/replicas"}}
+    },
+    "service": {
+      "type": "object",
+      "properties": {"port": {"type": "integer", "minimum": 1, "maximum": 65535}}
+    }
+  },
+  "if": {
+    "required": ["inference"],
+    "properties": {
+      "inference": {
+        "required": ["framework"],
+        "properties": {"framework": {"const": "diffusers"}}
+      }
+    }
+  },
+  "then": {
+    "required": ["modelParameters"],
+    "properties": {
+      "modelParameters": {
+        "type": "object",
+        "required": ["pipeline"],
+        "properties": {
+          "pipeline": {"enum": ["diffusion", "flux", "stablediffusion3", "kolors", "omnigen"]}
+        }
+      }
+    }
+  }
+}
