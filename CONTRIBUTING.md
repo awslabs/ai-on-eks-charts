@@ -32,6 +32,12 @@ To send us a pull request, please:
 1. Fork the repository.
 2. Modify the source; please focus on the specific change you are contributing. If you also reformat all the code, it will be hard for us to focus on your change.
 3. Ensure local tests pass.
+   - If an inference chart change adds, renames, or removes a runtime, accelerator, or Diffusers pipeline, or changes a
+     field's type or constraints, update [`values.schema.json`](charts/inference-charts/values.schema.json) in the same PR.
+     Keep runtime-specific flags open unless the chart needs to validate them.
+   - If a preferred preset moves, is removed, or changes, check the corresponding path in
+     [`workload-catalog.json`](charts/inference-charts/workload-catalog.json). Run
+     `bash charts/inference-charts/tests/check-schema.sh` to check schema rejection, preset rendering, and the packaged catalog.
 4. Commit to your fork using clear commit messages.
 5. Send us a pull request, answering any default questions in the pull request interface.
 6. Pay attention to any automated CI failures reported in the pull request, and stay involved in the conversation.
