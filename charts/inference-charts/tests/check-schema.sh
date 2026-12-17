@@ -21,7 +21,8 @@ reject() {
     printf '%s\n' "$output" >&2
     exit 1
   }
-  grep -F "$key" <<<"$output" >/dev/null || {
+  # Helm 3.20 reports JSON Pointer paths instead of dotted field names.
+  grep -F -e "- $key:" -e "- at '/${key//./\/}':" <<<"$output" >/dev/null || {
     printf '%s\n' "$output" >&2
     exit 1
   }
