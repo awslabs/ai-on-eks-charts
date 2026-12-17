@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "preferredStarters": [
+    "values-qwen3-1.7b-vllm.yaml",
+    "values-stable-diffusion-xl-base-1-diffusers.yaml"
+  ]
+}
