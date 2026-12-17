@@ -264,6 +264,23 @@ For Ray-VLLM deployments, you can enable GCS (Global Control Store) high availab
 | `inference.rayOptions.gcs.highAvailability.redis.secretName`        | Secret name containing redis password | ``            |
 | `inference.rayOptions.gcs.highAvailability.redis.secretPasswordKey` | Key in secret with redis password     | ``            |
 
+### Chart schema and preset catalog
+
+`values.schema.json` is packaged with the chart. Helm validates merged values against it on `helm template`, install,
+and upgrade. It checks the runtime and accelerator, common names and numeric fields, and requires a lowercase pipeline
+name when using Diffusers. Runtime-specific `modelParameters` remain open so users can pass newer engine flags without
+waiting for a chart update.
+
+`workload-catalog.json` is also packaged with the chart. Its `schemaVersion: 1` and ordered `preferredStarters` list
+identify recommended starting presets by chart-relative path. Consumers should read runtime, model type, hardware, and
+image settings from the referenced values, not from a second copy in the catalog. The first listed preset is the
+default; later entries take precedence over other presets for their matching runtime, accelerator, and model type.
+
+Put new serving presets under `models/<runtime>/<model-type>/values-*.yaml` (`autoregressive` or `diffusion`). Keep
+chart defaults at `values.yaml`, and do not move existing presets without updating consumers of their published paths.
+Model-copy jobs and test fixtures are not serving starters. Validate a new preset with
+`helm template test charts/inference-charts -f <preset-path>`.
+
 ## Supported Models
 
 The chart includes pre-configured values files for the following models:
