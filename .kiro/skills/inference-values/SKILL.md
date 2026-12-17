@@ -1,18 +1,20 @@
 ---
 name: inference-values
-description: Author a values-<model>.yaml file for the inference-charts Helm chart. Use when adding a new model (vLLM, Ray-vLLM, LeaderWorkerSet, Triton, AIBrix, NIM, or Neuron) to this repository, including modelParameters conventions, framework selection, GPU sizing, and validation steps.
+description: Use when adding or editing an inference-charts Helm values preset for a serving runtime such as vLLM, SGLang, Diffusers, or NVIDIA NIM, or its S3 model-copy companion.
 ---
 
 # Add a Model Values File to inference-charts
 
-Every supported model in this repo is one values file: `charts/inference-charts/values-<model>-<framework>.yaml`. Deploying it is `helm install <release> ai-on-eks/inference-charts -f <values-file>`. This skill covers authoring a correct file and validating it before opening a PR.
+Read the [contribution checklist](../../../CONTRIBUTING.md#contributing-via-pull-requests) before editing. Adding a preset with existing supported values does not require a schema change. If the change introduces a value the schema constrains, update the schema in the same PR. Update the catalog only when adding or changing a preferred starter reference.
 
 ## File Naming
+
+Put new serving presets under `charts/inference-charts/models/<runtime>/<model-type>/`, with `autoregressive` or `diffusion` as the model type. Keep existing preset paths stable; the paths may already be used in deploy commands. S3 model-copy companions are not serving presets.
 
 `values-<model-name>-<framework>.yaml`, all kebab-case:
 
 - Model name: lowercase, dots dropped or kept per existing precedent (`llama-32-1b`, `qwen3-1.7b`, `glm-5-2`), parameter count included when the family has multiple sizes (`llama-3-70b`).
-- Framework suffix: `vllm`, `ray-vllm`, `lws-vllm`, `triton-vllm`, `aibrix`, `diffusers`, `nim-container`, `nim-operator-cache`, `nim-operator-service`. Neuron variants append `-neuron` (`values-llama-31-8b-vllm-neuron.yaml`).
+- Framework suffix: `vllm`, `sglang`, `ray-vllm`, `lws-vllm`, `triton-vllm`, `aibrix`, `diffusers`, `nim-container`, `nim-operator-cache`, `nim-operator-service`. Neuron variants append `-neuron` (`values-llama-31-8b-vllm-neuron.yaml`).
 - S3 staging companions are prefixed `values-s3-copy-` (`values-s3-copy-glm-5-2.yaml`).
 
 ## Choose a Framework
@@ -20,6 +22,7 @@ Every supported model in this repo is one values file: `charts/inference-charts/
 | Situation                                                     | framework                                | Template used                                       |
 | ------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
 | Model fits one node, standard serving                         | `vllm`                                   | `vllm-deployment.yaml`                              |
+| SGLang on GPU for text or image generation                     | `sglang`                                 | `sglang-deployment.yaml`                            |
 | Needs Ray autoscaling / GCS HA                                | `ray-vllm`                               | `ray-vllm-deployment.yaml`                          |
 | Model spans MULTIPLE nodes (weights > single-node GPU memory) | `lws-vllm`                               | `lws-deployment.yaml`                               |
 | Triton front-end required                                     | `triton-vllm`                            | `triton-vllm-deployment.yaml`                       |
@@ -30,7 +33,7 @@ Every supported model in this repo is one values file: `charts/inference-charts/
 
 ## The modelParameters Contract (most common mistake)
 
-`modelParameters` keys are **camelCase** and are converted by `templates/_helpers.tpl` (`inference-charts.modelParameters`) into `vllm serve` CLI flags:
+For runtimes using `inference-charts.modelParameters` in `templates/_helpers.tpl`, camelCase keys become CLI flags. SGLang renders its own arguments; set `modelParameters.modelType: diffusion` for image generation. Diffusers uses `modelParameters.pipeline` rather than `vllm serve` flags. Check the selected runtime's template and schema.
 
 - Every key is kebab-cased into a flag: `maxModelLen: 131072` → `--max-model-len 131072`.
 - Booleans render as bare flags: `enablePrefixCaching: true` → `--enable-prefix-caching`; `false` omits the flag entirely.
@@ -75,7 +78,7 @@ Parser names change between vLLM releases — confirm with `vllm serve --help` i
 
 ## Image
 
-Use the AWS vLLM Deep Learning Container with an explicit tag (never `latest`):
+For vLLM GPU presets, use the AWS vLLM Deep Learning Container with an explicit tag (never `latest`). For other runtimes, start with a matching published preset and verify the image against the runtime and hardware:
 
 ```yaml
 image:
@@ -92,24 +95,18 @@ For weights over ~100 GB, add a companion `values-s3-copy-<model>.yaml` using th
 ## Validation Checklist (run all before PR)
 
 ```bash
-cd charts/inference-charts
-
-# 1. Lint
-helm lint . -f values-<model>-<framework>.yaml
-
-# 2. Render and inspect the exact vllm serve command
-helm template test . -f values-<model>-<framework>.yaml | grep -A2 "vllm serve"
-
-# 3. Confirm nodeSelector pin rendered
-helm template test . -f values-<model>-<framework>.yaml | grep -A1 nodeSelector
+# From the repository root; substitute the preset being edited.
+preset=charts/inference-charts/models/sglang/diffusion/values-z-image-turbo-sglang.yaml
+helm lint charts/inference-charts -f "$preset"
+helm template test charts/inference-charts -f "$preset" > /tmp/inference-preset.yaml
 ```
 
 Verify in the rendered output:
 
-- [ ] Every `modelParameters` key became the intended `--flag` (kebab-case, booleans bare)
-- [ ] `--tensor-parallel-size` matches the GPU request
-- [ ] Parser names valid for the pinned image's vLLM version
-- [ ] `nodeSelector: node.kubernetes.io/instance-type: <instance>` present
+- [ ] The selected runtime's workload and Service (or operator resource) rendered as expected.
+- [ ] Runtime settings reached the intended destination: `vllm serve` flags, SGLang `command` and `args`, or Diffusers `MODEL` and `PIPELINE` environment values.
+- [ ] Where applicable, tensor/pipeline parallelism matches the hardware and parser names are valid for the pinned image.
+- [ ] If the preset pins an instance, the corresponding `nodeSelector` rendered.
 - [ ] GPU requests == limits
 - [ ] `serviceName` kebab-case and matches the file name
 
@@ -119,5 +116,5 @@ Then update `charts/inference-charts/README.md` — add the model under **Suppor
 
 - One model (or one model + its s3-copy companion) per PR.
 - Title: `feat: add <Model> <framework> values` (see merged PRs #12, #8 for precedent).
-- Include the rendered `vllm serve` line in the PR description as proof of validation.
+- Include the relevant rendered runtime command or configuration in the PR description as proof of validation.
 - Real deployment evidence (pod logs, benchmark) strengthens the PR but a clean `helm template` render is the minimum bar.
