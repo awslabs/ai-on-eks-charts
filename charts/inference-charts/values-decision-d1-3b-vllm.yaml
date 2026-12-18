@@ -1,0 +1,47 @@
+# LiquidAI d1-3B decision model (https://huggingface.co/LiquidAI/d1-3B) served by stock vLLM on one
+# NVIDIA GPU in the g5 instance family (on-demand), with Bottlerocket nodes.
+#
+# The pinned vLLM 0.33 CUDA 13 image includes the A10G GPU target. Bottlerocket nodes need a
+# CUDA 13-compatible NVIDIA driver (R580 or newer). The API is under /v1.
+model: LiquidAI/d1-3B
+
+# Rendered as `vllm serve` flags (camelCase -> --kebab-case; true renders a bare flag).
+modelParameters:
+  maxModelLen: 8192
+  gpuMemoryUtilization: 0.90
+
+extraLabels:
+  app.kubernetes.io/name: d1-3b
+  app.kubernetes.io/version: "vllm-0.33.0"
+
+decisionModel:
+  revision: 051bcc464b01b9f92942b364d9586b0ef5912432
+
+inference:
+  serviceName: d1-3b-vllm
+  framework: decision-vllm
+
+  modelServer:
+    image:
+      repository: vllm/vllm-openai
+      tag: v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
+    deployment:
+      instanceFamily: g5
+      sharedMemory: 4Gi
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: karpenter.sh/capacity-type
+                  operator: In
+                  values:
+                    - on-demand
+      resources:
+        gpu:
+          requests:
+            cpu: "4"
+            memory: 16Gi
+            ephemeral-storage: 10Gi
+          limits:
+            memory: 24Gi
+            ephemeral-storage: 100Gi
