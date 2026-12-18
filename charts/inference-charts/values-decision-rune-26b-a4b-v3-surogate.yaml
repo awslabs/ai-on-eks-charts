@@ -1,0 +1,47 @@
+# Rune 26B-A4B v3 decision model (https://huggingface.co/surogate/rune-26b-a4b-GGUF) served by the
+# Surogate server on one NVIDIA GPU in the g7e instance family, with Bottlerocket nodes.
+#
+# Despite its legacy GGUF name, the pinned revision of the repository holds Rune v3 BF16 safetensors.
+#
+# Prerequisite: the repository is gated. Accept its terms on Hugging Face with the account whose token
+# is in the hf-token secret, in the release namespace:
+#   kubectl create secret generic hf-token --from-literal=token=<hf-token>
+model: surogate/rune-26b-a4b-GGUF
+
+# Rendered as `surogate serve` flags (camelCase -> --kebab-case; true renders a bare flag).
+modelParameters:
+  servedModelName: rune-26b-a4b-v3
+  maxModelLen: 32768
+  maxNumSeqs: 8
+  kvCapacity: auto
+  decisionTemperature: 2
+  vision: true
+
+extraLabels:
+  app.kubernetes.io/name: rune-26b-a4b-v3
+  app.kubernetes.io/version: "surogate-1.5.12"
+
+decisionModel:
+  revision: c6b360d47895bb77bdf3805a13ee5a5557ab1921
+  modelCacheSize: 350Gi
+
+inference:
+  serviceName: rune-26b-a4b-v3-surogate
+  framework: surogate
+
+  modelServer:
+    image:
+      repository: ghcr.io/invergent-ai/surogate
+      tag: 1.5.12@sha256:7751113d67e3773a1d7b47a57299924e0067a28ceb407ba84b0880e6368da709
+    deployment:
+      instanceFamily: g7e
+      sharedMemory: 16Gi
+      resources:
+        gpu:
+          requests:
+            cpu: "6"
+            memory: 48Gi
+            ephemeral-storage: 120Gi
+          limits:
+            memory: 60Gi
+            ephemeral-storage: 400Gi
