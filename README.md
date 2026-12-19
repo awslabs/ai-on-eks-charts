@@ -84,6 +84,10 @@ Find SGLang values files under [`charts/inference-charts/models/sglang/`](charts
 - **Scaling**: Replica count and autoscaling settings
 - **Storage**: Model storage and caching configuration
 
+Decision-model presets use the `values-decision-` prefix, for example `values-decision-kev-27b.yaml`
+and `values-decision-d1-3b-vllm.yaml`. See [Decision Models](charts/inference-charts/README.md#decision-models)
+for the naming convention and supported configurations.
+
 Example customization:
 
 ```bash

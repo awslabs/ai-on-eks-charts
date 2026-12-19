@@ -18,6 +18,7 @@ The chart supports the following deployment types:
 - GPU-based Diffusers deployments
 - GPU-based NVIDIA NIM Container deployments
 - GPU-based NVIDIA NIM Operator deployments
+- GPU-based decision-model deployments (Kev, Strands Decider, Surogate, Decider and vLLM)
 - Graviton (ARM64 CPU) llama.cpp deployments
 - Graviton (ARM64 CPU) VLLM deployments
 - Neuron-based VLLM deployments
@@ -183,7 +184,7 @@ The following table lists the configurable parameters of the inference-charts ch
 |--------------------------------------------------------------------------|-------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
 | `global.image.pullPolicy`                                                | Global image pull policy                                                            | `IfNotPresent`                                                              |
 | `inference.accelerator`                                                  | Accelerator type to use (gpu, neuron, or graviton)                                  | `gpu`                                                                       |
-| `inference.framework`                                                    | Framework type to use (vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, diffusers, nim-container, or nim-operator) | Not set                                                                    |
+| `inference.framework`                                                    | Framework type to use (vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, kev, strands-decider, surogate, decider, decision-vllm, diffusers, nim-container, or nim-operator) | Not set                                                                    |
 | `inference.serviceName`                                                  | Name of the inference service                                                       | `inference`                                                                 |
 | `inference.serviceNamespace`                                             | Namespace for the inference service                                                 | `default`                                                                   |
 | `inference.modelServer.image.repository`                                 | Model server image repository                                                       | `vllm/vllm-openai`                                                          |
@@ -201,11 +202,27 @@ The following table lists the configurable parameters of the inference-charts ch
 | `inference.modelServer.deployment.topologySpreadConstraints.constraints` | List of topology spread constraints                                                 | See default configuration                                                   |
 | `inference.modelServer.deployment.podAffinity.enabled`                   | Enable pod affinity                                                                 | `true`                                                                      |
 | `inference.modelServer.deployment.lifecycle`                             | Lifecycle hooks for the vLLM or SGLang container (e.g. preStop)                   | `{}`                                                                        |
-| `inference.modelServer.deployment.livenessProbe`                         | Optional liveness probe for vLLM, SGLang, or llama.cpp (llama.cpp defaults to `/health`) | `{}`                                                                        |
-| `inference.modelServer.deployment.readinessProbe`                        | Readiness probe for vLLM, SGLang, or llama.cpp (SGLang and llama.cpp default to `/health`) | `{}`                                                                        |
-| `inference.modelServer.deployment.terminationGracePeriodSeconds`         | Termination grace period for the vLLM or SGLang pod                                 | Not set                                                                     |
-| `inference.modelServer.deployment.tolerations`                           | Pod tolerations (vLLM, SGLang, llama.cpp, and NIM container)                        | `[]`                                                                        |
+| `inference.modelServer.deployment.livenessProbe`                         | Liveness probe for vLLM, SGLang, llama.cpp or decision models (SGLang and llama.cpp default to `/health`) | `{}` (decision models inherit `decisionModel.deployment.livenessProbe`)    |
+| `inference.modelServer.deployment.readinessProbe`                        | Readiness probe for vLLM, SGLang, llama.cpp or decision models (SGLang and llama.cpp default to `/health`) | `{}` (decision models inherit `decisionModel.deployment.readinessProbe`)   |
+| `inference.modelServer.deployment.terminationGracePeriodSeconds`         | Termination grace period for the vLLM, SGLang, and decision-model pods                       | Not set (decision models: `120`)                                            |
+| `inference.modelServer.deployment.tolerations`                           | Pod tolerations (vLLM, SGLang, llama.cpp, decision models, and NIM container); `[]` clears tolerations | Not set (decision models: `nvidia.com/gpu` Exists NoSchedule)         |
+| `inference.modelServer.deployment.nodeAffinity`                          | Pod node affinity (decision models)                                                 | `{}`                                                                        |
+| `inference.modelServer.deployment.instanceFamily`                        | Instance family using Karpenter or EKS Auto Mode labels (decision models); `instanceType` takes precedence | Not set                                                        |
+| `inference.modelServer.deployment.podAnnotations`                        | Extra pod annotations, merged over the defaults (decision models)                   | Python auto-instrumentation off; Prometheus `/metrics` scraping enabled for decision-vllm and surogate |
+| `inference.modelServer.deployment.runtimeClassName`                      | Pod runtime class (decision models); `""` omits it                                 | Not set (decision models: `nvidia`)                                         |
+| `inference.modelServer.deployment.strategy`                              | Deployment update strategy (decision models)                                        | `{type: Recreate}`                                                          |
+| `inference.modelServer.deployment.progressDeadlineSeconds`               | Deployment progress deadline (decision models)                                      | `1800`                                                                      |
+| `inference.modelServer.deployment.revisionHistoryLimit`                  | Deployment revision history limit (decision models)                                 | `2`                                                                         |
 | `llamaCpp.startupProbe`                                                  | llama.cpp startup health check; allows up to 30 minutes for model download         | `/health`, every 10s, 180 failures                                         |
+| `decisionModel.revision`                                                 | Hugging Face commit to serve (not used by decider)                                  | Not set (default branch)                                                    |
+| `decisionModel.extraLabels`                                             | Labels applied only to decision resources; `extraLabels` overrides matching keys   | `{app.kubernetes.io/part-of: decision-models}`                               |
+| `decisionModel.deployment`                                              | Shared decision deployment defaults; `inference.modelServer.deployment` overrides take precedence | See `values.yaml`                                               |
+| `decisionModel.containerPort`                                            | Port the decision-model server listens on in the pod                                | `8000`                                                                      |
+| `decisionModel.pipInstalls`                                              | Ordered `pip install` steps: `{packages: [...], indexUrl: ...}`                     | `[]`                                                                        |
+| `decisionModel.modelCacheSize`                                           | Size limit of the `/models` emptyDir (HF cache + checkpoint)                        | `100Gi`                                                                     |
+| `decisionModel.modelCacheExistingClaim`                                  | Existing PVC mounted at `/models` instead of emptyDir; claim must be in `inference.serviceNamespace` | `""`                                                        |
+| `decisionModel.extraEnv`                                                 | Extra env vars in Kubernetes EnvVar form (supports `valueFrom` secrets)             | `[]`                                                                        |
+| `decisionModel.startupProbe`                                             | Decision-model startup probe                                                        | HTTP `/health` on `http`, every 10s, 180 failures                            |
 | `inference.rayOptions.rayVersion`                                        | Ray version to use                                                                  | `2.47.0`                                                                    |
 | `inference.rayOptions.autoscaling.enabled`                               | Enable Ray native autoscaling                                                       | `false`                                                                     |
 | `inference.rayOptions.autoscaling.upscalingMode`                         | Ray autoscaler upscaling mode                                                       | `Default`                                                                   |
@@ -244,7 +261,7 @@ The chart provides configuration for various model parameters:
 | `modelParameters.enablePrefixCaching`       | Enable prefix caching                 | `true`                      |
 | `modelParameters.pipeline`                  | Pipeline type for diffusers framework | Not set                     |
 
-**Note**: Model parameters, including YAML numbers, are converted to command-line arguments in kebab-case (e.g. `maxNumSeqs` becomes `--max-num-seqs`). Boolean `true` emits a flag, `false` omits it. For diffusers deployments, `pipeline` specifies the diffusion pipeline type. For llama.cpp, no vLLM-only tensor parallel flag is added automatically.
+**Note**: Model parameters, including YAML numbers, are converted to command-line arguments in kebab-case (e.g. `maxNumSeqs` becomes `--max-num-seqs`). Boolean `true` emits a flag, `false` omits it. For diffusers deployments, `pipeline` specifies the diffusion pipeline type. For llama.cpp and the native decision servers (kev, strands-decider, surogate and decider), no vLLM-only tensor parallel flag is added automatically.
 
 For SGLang language models, use [SGLang server arguments](https://docs.sglang.io/docs/advanced_features/server_arguments) such as `contextLength`, `memFractionStatic`, or `enableMetrics`, not their vLLM equivalents. The chart sets `--tensor-parallel-size` to the container's `nvidia.com/gpu` limit unless `tensorParallelSize` or `tpSize` is supplied.
 
@@ -303,6 +320,21 @@ The chart includes pre-configured values files for the following models:
 - **GPT OSS 20B**: `values-gpt-oss-20b-vllm.yaml` (VLLM)
 - **Qwen 3 1.7B**: `values-qwen3-1.7b-vllm.yaml` (VLLM)
 - **Qwen 3 Coder 480B** `values-qwen-3-coder-480b-a35b-instruct-lws-vllm.yaml`(LeaderWorkerSet-VLLM)
+
+#### Decision Models
+
+Decision-model values files use `values-decision-<model>[-<server>].yaml` so they sort together.
+Include the server suffix when it differs from the model family (`-vllm`, `-surogate`); omit it
+when the server matches the family (Kev, Strands Decider, Decider). The `decision-` prefix
+classifies the values file. Use the model/server name without that prefix for
+`inference.serviceName` and the Helm release name.
+
+- **d1-3B**: `values-decision-d1-3b-vllm.yaml` (vLLM, g5)
+- **Decider 35B-A3B NVFP4**: `values-decision-decider-35b-a3b-nvfp4.yaml` (Decider, g7e)
+- **Gemma 4 31B**: `values-decision-gemma-4-31b-it-vllm.yaml` (vLLM, g7e)
+- **Kev 27B**: `values-decision-kev-27b.yaml` (Kev, g7e)
+- **Rune 26B-A4B v3**: `values-decision-rune-26b-a4b-v3-surogate.yaml` (Surogate, g7e)
+- **Strands Decider E2B Gemma 4 v2**: `values-decision-strands-decider-2b.yaml` (Strands Decider, g5)
 
 #### Diffusion Models
 
@@ -525,6 +557,73 @@ curl -X POST http://localhost:8000/v1/generations \
     "prompt": "A beautiful sunset over mountains",
   }'
 ```
+
+## Decision Model Frameworks
+
+These frameworks serve decision models from a CUDA/Python base image:
+
+| `framework`       | Server                                         | Model download                  |
+| ----------------- | ---------------------------------------------- | ------------------------------- |
+| `kev`             | `python3 -m kev.serve --run /models/checkpoint` | Chart, into `/models/checkpoint` |
+| `strands-decider` | `strands-decider serve /models/checkpoint`     | Chart, into `/models/checkpoint` |
+| `surogate`        | `surogate serve /models/checkpoint`            | Chart, into `/models/checkpoint` |
+| `decider`         | `uvicorn decider.serve_vllm:app` (`DECIDER_*` env) | vLLM                        |
+| `decision-vllm`   | `vllm serve <model> --revision <revision>`     | vLLM                            |
+
+The pod runs these steps:
+
+1. Runs each `decisionModel.pipInstalls` step in order (pin every package).
+2. Fails fast if CUDA is unavailable, before downloading model weights.
+3. For `kev`, `strands-decider` and `surogate`, downloads `model` at `decisionModel.revision` from Hugging Face
+   into `/models/checkpoint`, unless `modelPath` points to an existing local checkpoint.
+4. Execs the server, with `modelParameters` as flags.
+
+The decision presets inherit shared settings from `values.yaml`: the `decision-models` label,
+NVIDIA runtime class, probes, rollout settings, tolerations and pod
+annotations. These live under `decisionModel` so they apply only to decision servers. The namespace
+(`default`), replica count (`1`) and GPU request/limit (`1`) use the existing chart-wide defaults.
+Keep model revisions, images, packages, server flags, resource sizing and node placement in the preset.
+Override shared deployment defaults through `inference.modelServer.deployment`; an empty runtime class
+(`runtimeClassName: ""`) omits it.
+
+Notes:
+
+- The d1-3B, Gemma 4 31B and Decider 35B-A3B presets use the digest-pinned
+  `vllm/vllm-openai:v0.33.0` image (CUDA 13). Nodes need
+  [CUDA 13-compatible NVIDIA drivers (R580 or newer)](https://docs.nvidia.com/deploy/cuda-compatibility/595/minor-version-compatibility.html).
+- GPU only. Startup can take up to 30 minutes, so the shared startup probe allows 180 × 10s and
+  `decisionModel.deployment.progressDeadlineSeconds` defaults to `1800`.
+- Unset or `null` deployment settings use a 120-second termination grace period and the `nvidia.com/gpu`
+  `Exists` `NoSchedule` toleration. Set `inference.modelServer.deployment.terminationGracePeriodSeconds: 0`
+  for immediate shutdown or `inference.modelServer.deployment.tolerations: []` to clear tolerations.
+- Probes default to HTTP `/health` checks on the `http` port. Kev overrides all three handlers with TCP
+  checks, setting `httpGet: null` to remove the inherited HTTP handler while retaining the probe timings.
+- The pod runs with `automountServiceAccountToken: false` because the server does not call the Kubernetes API.
+  `RuntimeDefault` applies the container runtime's syscall filter. Dropping all Linux capabilities and
+  disabling privilege escalation limit the privileges available during startup and HTTP request handling;
+  these Python/CUDA servers do not require added capabilities.
+- Python auto-instrumentation is disabled to avoid altering the server dependencies. Prometheus scraping
+  is enabled for vLLM and Surogate; Kev, Strands and Decider have no `/metrics` endpoint.
+- The NVIDIA container runtime provides the CUDA and NVML driver libraries.
+- The shared runtime class is `nvidia`. The NVIDIA GPU Operator creates that RuntimeClass
+  (`enable_nvidia_gpu_operator = true` in the AI on EKS infrastructure); without it, pods are rejected.
+- Scheduling uses `inference.modelServer.deployment.instanceFamily` for g7e or g5, with a helper generating
+  alternatives for Karpenter and EKS Auto Mode. Custom required `nodeAffinity` terms are combined with the family
+  requirement. An exact `instanceType` takes precedence over `instanceFamily`.
+- The Service defaults to `ClusterIP`. Kev enforces its API key (`kev-api-key` secret); the other servers have no
+  built-in authentication, so keep them cluster-internal.
+
+The `/models` cache uses `emptyDir` by default. To persist it across pod replacements, supply an existing PVC:
+
+```yaml
+decisionModel:
+  modelCacheExistingClaim: decision-model-cache
+```
+
+The claim must exist in the pod namespace (`inference.serviceNamespace`) and support the pod's access requirements. With a PVC,
+`modelCacheSize` does not set its capacity. To serve weights already stored on it, set `modelPath` to their
+directory under `/models`; native servers skip the Hugging Face download, `decision-vllm` serves that path,
+and Decider receives it through `DECIDER_MODEL`.
 
 ## S3 Model Copy
 
@@ -860,6 +959,64 @@ helm repo add ai-on-eks https://awslabs.github.io/ai-on-eks-charts/
 helm repo update
 
 helm install qwen3-vllm ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-qwen3-1.7b-vllm.yaml
+```
+
+### Deploy Kev 27B decision model
+
+Build the image from the repository root. The image includes Kev, CUDA PyTorch and the serving dependencies.
+
+```bash
+docker buildx build --platform linux/amd64 --load \
+  --tag localhost/ai-on-eks/kev:6b719c3-cu128 charts/inference-charts/docker/kev
+```
+
+Docker loads the image into the local engine. For Kubernetes, preload the tagged image into the GPU nodes'
+container runtime, or publish it to a registry reachable from the cluster and set
+`inference.modelServer.image.repository` and `inference.modelServer.image.tag` to that image.
+The pod downloads the pinned checkpoint from Hugging Face at startup.
+
+Set `KEV_API_KEY` in your shell and create the required secret in the release namespace before installing.
+
+```bash
+kubectl create secret generic kev-api-key --from-literal=api-key="$KEV_API_KEY"
+
+helm install kev-27b charts/inference-charts -f charts/inference-charts/values-decision-kev-27b.yaml
+```
+
+### Deploy Strands Decider E2B Gemma 4 v2 decision model
+
+The preset requires a g5 node with at least 20 GiB of allocatable host memory (for example, g5.2xlarge or larger) and one 24 GB GPU. Memory needs grow with input length and question batch size.
+
+The [AWS Strands Decider image](https://gallery.ecr.aws/deep-learning-containers/strands-decider) bundles the server
+and uses a CUDA 12.9 base. Use a [compatible NVIDIA driver](https://docs.nvidia.com/deploy/cuda-compatibility/).
+The chart downloads the pinned Gemma checkpoint from Hugging Face at startup.
+
+```bash
+helm install strands-decider-2b ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-strands-decider-2b.yaml
+```
+
+### Deploy Decider 35B-A3B decision model
+
+```bash
+helm install decider-35b-a3b-nvfp4 ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-decider-35b-a3b-nvfp4.yaml
+```
+
+### Deploy Rune 26B-A4B v3 decision model
+
+The model repository is gated; accept its terms on Hugging Face and create the `hf-token` secret first
+(see [Create Hugging Face Token Secret](#create-hugging-face-token-secret-gated-models-only)).
+
+```bash
+helm install rune-26b-a4b-v3-surogate ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-rune-26b-a4b-v3-surogate.yaml
+```
+
+### Deploy Gemma 4 31B and d1-3B decision models
+
+Both are served by vLLM with raw logprobs on the OpenAI-compatible API under `/v1`.
+
+```bash
+helm install gemma-4-31b-it-vllm ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-gemma-4-31b-it-vllm.yaml
+helm install d1-3b-vllm ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-d1-3b-vllm.yaml
 ```
 
 ### Deploy Graviton (ARM64 CPU) Models

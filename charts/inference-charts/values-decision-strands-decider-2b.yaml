@@ -1,0 +1,42 @@
+# Strands Decider E2B (https://huggingface.co/StrandsAgents/strands-decider-E2B-gemma4-v2-2611)
+# served by the strands-decider server on one NVIDIA GPU in the g5 instance family, with Bottlerocket nodes.
+#
+# The AWS Strands Decider image includes the server and its Python dependencies.
+# https://strandsagents.com/docs/labs/strands-decider/deployment/eks/#gpu-the-strands-decider-dlc
+model: StrandsAgents/strands-decider-E2B-gemma4-v2-2611
+
+# Rendered as `strands-decider serve` flags (camelCase -> --kebab-case).
+modelParameters:
+  maxBatch: 16
+  modelName: strands-decider-E2B-gemma4-v2-2611
+
+extraLabels:
+  app.kubernetes.io/name: strands-decider-2b
+  app.kubernetes.io/version: "strands-decider-0.4.1.dev16"
+
+decisionModel:
+  revision: eca68159a790d1e7ff93559d166dc3fbe24d5975
+
+inference:
+  serviceName: strands-decider-2b
+  framework: strands-decider
+
+  modelServer:
+    image:
+      repository: public.ecr.aws/deep-learning-containers/strands-decider
+      tag: serve-sagemaker-cuda-v1.1.0@sha256:1a1b2620fa6c50bf96c3c3e40ff1b66d45afe954aab93feb4c59cbcf164241af
+    env:
+      # Override the image's offline default so the pod can download the checkpoint from Hugging Face.
+      HF_HUB_OFFLINE: "0"
+    deployment:
+      instanceFamily: g5
+      sharedMemory: 4Gi
+      resources:
+        gpu:
+          requests:
+            cpu: "2"
+            memory: 20Gi
+            ephemeral-storage: 20Gi
+          limits:
+            memory: 28Gi
+            ephemeral-storage: 100Gi
