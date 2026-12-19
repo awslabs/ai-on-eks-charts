@@ -192,6 +192,24 @@ tests:
           path: spec.template.spec.containers[0].name
           value: strands-decider
 
+  - it: downloads the pinned Gemma checkpoint without installing packages in the Strands preset
+    values:
+      - ../values-decision-strands-decider-2b.yaml
+    set:
+      inference.framework: strands-decider
+      model: StrandsAgents/strands-decider-E2B-gemma4-v2-2611
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: HF_HUB_OFFLINE, value: "0"}
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'snapshot_download\(repo_id="StrandsAgents/strands-decider-E2B-gemma4-v2-2611", revision="[0-9a-f]{40}", local_dir="/models/checkpoint"\)'
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'pip install'
+
   - it: downloads the checkpoint and execs the Surogate server
     set:
       inference.framework: surogate

@@ -975,6 +975,10 @@ helm install kev-27b ai-on-eks/inference-charts -f https://raw.githubusercontent
 
 The preset requires a g5 node with at least 20 GiB of allocatable host memory (for example, g5.2xlarge or larger) and one 24 GB GPU. Memory needs grow with input length and question batch size.
 
+The [AWS Strands Decider image](https://gallery.ecr.aws/deep-learning-containers/strands-decider) bundles the server
+and uses a CUDA 12.9 base. Use a [compatible NVIDIA driver](https://docs.nvidia.com/deploy/cuda-compatibility/).
+The chart downloads the pinned Gemma checkpoint from Hugging Face at startup.
+
 ```bash
 helm install strands-decider-2b ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-strands-decider-2b.yaml
 ```
