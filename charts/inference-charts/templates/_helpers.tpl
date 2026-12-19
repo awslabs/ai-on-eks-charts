@@ -205,8 +205,8 @@ precedence over the family, while custom nodeAffinity remains in effect.
 
 {{/*
 Startup script for the decision-model servers.
-These servers ship as Python packages rather than images, so the pod installs the
-pinned packages, checks CUDA, downloads the pinned model snapshot, then execs the server.
+The pod installs any configured packages, checks CUDA, stages the model if needed,
+then execs the server.
 */}}
 {{- define "inference-charts.decisionModelStartScript" -}}
 {{- $dm := .Values.decisionModel -}}
