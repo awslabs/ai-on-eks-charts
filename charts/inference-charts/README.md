@@ -963,12 +963,24 @@ helm install qwen3-vllm ai-on-eks/inference-charts -f https://raw.githubusercont
 
 ### Deploy Kev 27B decision model
 
-Kev requires an API key on every request; the pod does not start until the secret exists.
+Build the image from the repository root. The image includes Kev, CUDA PyTorch and the serving dependencies.
 
 ```bash
-kubectl create secret generic kev-api-key --from-literal=api-key=<your-api-key>
+docker buildx build --platform linux/amd64 --load \
+  --tag localhost/ai-on-eks/kev:6b719c3-cu128 charts/inference-charts/docker/kev
+```
 
-helm install kev-27b ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-kev-27b.yaml
+Docker loads the image into the local engine. For Kubernetes, preload the tagged image into the GPU nodes'
+container runtime, or publish it to a registry reachable from the cluster and set
+`inference.modelServer.image.repository` and `inference.modelServer.image.tag` to that image.
+The pod downloads the pinned checkpoint from Hugging Face at startup.
+
+Set `KEV_API_KEY` in your shell and create the required secret in the release namespace before installing.
+
+```bash
+kubectl create secret generic kev-api-key --from-literal=api-key="$KEV_API_KEY"
+
+helm install kev-27b charts/inference-charts -f charts/inference-charts/values-decision-kev-27b.yaml
 ```
 
 ### Deploy Strands Decider E2B Gemma 4 v2 decision model
