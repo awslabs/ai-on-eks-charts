@@ -37,7 +37,7 @@ The following service is available:
   http://{{ .Values.inference.serviceName }}.{{ .Values.inference.serviceNamespace }}:{{ .Values.service.port }}
 {{- if eq .Values.inference.framework "kev" }}
 
-  Kev rejects requests without the API key from the kev-api-key secret.
+  Set KEV_API_KEY through decisionModel.extraEnv to require bearer authentication.
 {{- end }}
 {{- end }}
 

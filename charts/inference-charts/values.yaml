@@ -81,7 +81,7 @@ decisionModel:
   # Extra container env vars in Kubernetes EnvVar form; use this for values from Secrets,
   # e.g. [{name: KEV_API_KEY, valueFrom: {secretKeyRef: {name: kev-api-key, key: api-key}}}]
   extraEnv: []
-  # Allow 30 minutes for installs and downloads. Kev overrides the HTTP handler with TCP.
+  # Allow 30 minutes for installs and downloads.
   startupProbe:
     httpGet:
       path: /health

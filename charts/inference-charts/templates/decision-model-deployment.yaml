@@ -113,7 +113,6 @@ spec:
             capabilities:
               drop:
                 - ALL
-          # Kev overrides the shared HTTP health probes with TCP checks.
           # The startup probe allows 30 minutes for package installs and the model download.
           startupProbe:
             {{- toYaml $dm.startupProbe | nindent 12 }}

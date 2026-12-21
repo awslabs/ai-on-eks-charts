@@ -325,14 +325,13 @@ The chart includes pre-configured values files for the following models:
 
 Decision-model values files use `values-decision-<model>[-<server>].yaml` so they sort together.
 Include the server suffix when it differs from the model family (`-vllm`, `-surogate`); omit it
-when the server matches the family (Kev, Strands Decider, Decider). The `decision-` prefix
+when the server matches the family (Strands Decider, Decider). The `decision-` prefix
 classifies the values file. Use the model/server name without that prefix for
 `inference.serviceName` and the Helm release name.
 
 - **d1-3B**: `values-decision-d1-3b-vllm.yaml` (vLLM, g5)
 - **Decider 35B-A3B NVFP4**: `values-decision-decider-35b-a3b-nvfp4.yaml` (Decider, g7e)
 - **Gemma 4 31B**: `values-decision-gemma-4-31b-it-vllm.yaml` (vLLM, g7e)
-- **Kev 27B**: `values-decision-kev-27b.yaml` (Kev, g7e)
 - **Rune 26B-A4B v3**: `values-decision-rune-26b-a4b-v3-surogate.yaml` (Surogate, g7e)
 - **Strands Decider E2B Gemma 4 v2**: `values-decision-strands-decider-2b.yaml` (Strands Decider, g5)
 
@@ -596,8 +595,8 @@ Notes:
 - Unset or `null` deployment settings use a 120-second termination grace period and the `nvidia.com/gpu`
   `Exists` `NoSchedule` toleration. Set `inference.modelServer.deployment.terminationGracePeriodSeconds: 0`
   for immediate shutdown or `inference.modelServer.deployment.tolerations: []` to clear tolerations.
-- Probes default to HTTP `/health` checks on the `http` port. Kev overrides all three handlers with TCP
-  checks, setting `httpGet: null` to remove the inherited HTTP handler while retaining the probe timings.
+- Probes default to HTTP `/health` checks on the `http` port. To use TCP checks, set
+  `httpGet: null` and add a `tcpSocket` handler. The probe timings carry over.
 - The pod runs with `automountServiceAccountToken: false` because the server does not call the Kubernetes API.
   `RuntimeDefault` applies the container runtime's syscall filter. Dropping all Linux capabilities and
   disabling privilege escalation limit the privileges available during startup and HTTP request handling;
@@ -610,8 +609,8 @@ Notes:
 - Scheduling uses `inference.modelServer.deployment.instanceFamily` for g7e or g5, with a helper generating
   alternatives for Karpenter and EKS Auto Mode. Custom required `nodeAffinity` terms are combined with the family
   requirement. An exact `instanceType` takes precedence over `instanceFamily`.
-- The Service defaults to `ClusterIP`. Kev enforces its API key (`kev-api-key` secret); the other servers have no
-  built-in authentication, so keep them cluster-internal.
+- The Service defaults to `ClusterIP`. Keep unauthenticated servers cluster-internal. To require bearer
+  authentication for Kev, supply `KEV_API_KEY` through `decisionModel.extraEnv`.
 
 The `/models` cache uses `emptyDir` by default. To persist it across pod replacements, supply an existing PVC:
 
@@ -959,16 +958,6 @@ helm repo add ai-on-eks https://awslabs.github.io/ai-on-eks-charts/
 helm repo update
 
 helm install qwen3-vllm ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-qwen3-1.7b-vllm.yaml
-```
-
-### Deploy Kev 27B decision model
-
-Kev requires an API key on every request; the pod does not start until the secret exists.
-
-```bash
-kubectl create secret generic kev-api-key --from-literal=api-key=<your-api-key>
-
-helm install kev-27b ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-kev-27b.yaml
 ```
 
 ### Deploy Strands Decider E2B Gemma 4 v2 decision model

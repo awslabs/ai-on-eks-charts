@@ -443,9 +443,17 @@ tests:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
           value: /health
 
-  - it: keeps Kev TCP probes without inheriting HTTP handlers
-    values:
-      - ../values-decision-kev-27b.yaml
+  - it: replaces inherited HTTP probes with TCP handlers
+    set:
+      decisionModel.startupProbe:
+        httpGet: null
+        tcpSocket: {port: http}
+      decisionModel.deployment.readinessProbe:
+        httpGet: null
+        tcpSocket: {port: http}
+      decisionModel.deployment.livenessProbe:
+        httpGet: null
+        tcpSocket: {port: http}
     documentSelector: {path: kind, value: Deployment}
     asserts:
       - equal:
@@ -518,23 +526,20 @@ tests:
             name: nvidia-libnvidia-ml
           any: true
 
-  - it: requires the Kev API key secret in the Kev values file
-    values:
-      - ../values-decision-kev-27b.yaml
+  - it: passes environment variables backed by Secrets to the model server
+    set:
+      decisionModel.extraEnv:
+        - name: MODEL_API_KEY
+          valueFrom:
+            secretKeyRef: {name: model-api-key, key: api-key}
     documentSelector: {path: kind, value: Deployment}
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: KEV_API_KEY
+            name: MODEL_API_KEY
             valueFrom:
-              secretKeyRef: {name: kev-api-key, key: api-key}
-      - equal:
-          path: spec.strategy.type
-          value: Recreate
-      - equal:
-          path: spec.template.spec.runtimeClassName
-          value: nvidia
+              secretKeyRef: {name: model-api-key, key: api-key}
 
   - it: exposes the server only inside the cluster on the chart's service port
     values:

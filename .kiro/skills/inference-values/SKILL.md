@@ -16,12 +16,12 @@ Use `values-<model-name>-<framework>.yaml` for ordinary model presets and `value
 - Model name: lowercase, dots dropped or kept per existing precedent (`llama-32-1b`, `qwen3-1.7b`, `glm-5-2`), parameter count included when the family has multiple sizes (`llama-3-70b`).
 - Framework suffix: `vllm`, `sglang`, `ray-vllm`, `lws-vllm`, `triton-vllm`, `aibrix`, `diffusers`, `nim-container`, `nim-operator-cache`, `nim-operator-service`. Neuron variants append `-neuron` (`values-llama-31-8b-vllm-neuron.yaml`).
 - S3 staging companions are prefixed `values-s3-copy-` (`values-s3-copy-glm-5-2.yaml`).
-- Decision models use the `values-decision-` prefix to group their files. Drop the suffix when the server matches the model family (`values-decision-kev-27b.yaml`, `values-decision-strands-decider-2b.yaml`, `values-decision-decider-35b-a3b-nvfp4.yaml`); otherwise keep the server suffix (`values-decision-rune-26b-a4b-v3-surogate.yaml`, `values-decision-gemma-4-31b-it-vllm.yaml`, `values-decision-d1-3b-vllm.yaml`).
-- The `decision-` prefix classifies the file. Use the model/server portion for `inference.serviceName` and the Helm release name, e.g. `kev-27b` or `d1-3b-vllm`.
+- Decision models use the `values-decision-` prefix to group their files. Drop the suffix when the server matches the model family (`values-decision-strands-decider-2b.yaml`, `values-decision-decider-35b-a3b-nvfp4.yaml`); otherwise keep the server suffix (`values-decision-rune-26b-a4b-v3-surogate.yaml`, `values-decision-gemma-4-31b-it-vllm.yaml`, `values-decision-d1-3b-vllm.yaml`).
+- The `decision-` prefix classifies the file. Use the model/server portion for `inference.serviceName` and the Helm release name, e.g. `strands-decider-2b` or `d1-3b-vllm`.
 - Decision presets inherit labels, NVIDIA runtime, deployment settings and health probes
   from `decisionModel` in `values.yaml`, plus the existing namespace, replica and GPU defaults.
-  Keep only model-specific overrides in the preset. Kev replaces inherited HTTP probe handlers with
-  TCP using `httpGet: null`. Driver libraries are supplied by the NVIDIA runtime.
+  Keep only model-specific overrides in the preset. When replacing an inherited HTTP probe with
+  a TCP probe, set `httpGet: null`. The NVIDIA runtime supplies the driver libraries.
 
 ## Choose a Framework
 
