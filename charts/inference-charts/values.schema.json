@@ -33,7 +33,7 @@
       "properties": {
         "framework": {
           "description": "Inference runtime. Omit it for a model-copy job or to disable serving.",
-          "enum": [null, "", "vllm", "sglang", "ray-vllm", "triton-vllm", "aibrix", "lws-vllm", "diffusers", "llama-cpp", "nim-container", "nim-operator", "kev", "strands-decider", "surogate", "decider", "decision-vllm"]
+          "enum": [null, "", "vllm", "sglang", "ray-vllm", "triton-vllm", "aibrix", "lws-vllm", "diffusers", "llama-cpp", "nim-container", "nim-operator", "kev", "strands-decider", "surogate", "decision-vllm"]
         },
         "accelerator": {"enum": ["gpu", "neuron", "graviton"]},
         "serviceName": {"$ref": "#/definitions/dnsLabel"},

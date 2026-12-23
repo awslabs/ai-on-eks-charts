@@ -225,21 +225,6 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'exec surogate serve /models/checkpoint --host 0\.0\.0\.0 --port 8000 --max-num-seqs 8\n?$'
 
-  - it: lets vLLM download the model for the decider server
-    set:
-      inference.framework: decider
-    documentSelector: {path: kind, value: Deployment}
-    asserts:
-      - notMatchRegex:
-          path: spec.template.spec.containers[0].args[0]
-          pattern: 'snapshot_download|--tensor-parallel-size'
-      - matchRegex:
-          path: spec.template.spec.containers[0].args[0]
-          pattern: "export DECIDER_MODEL='org/model'"
-      - matchRegex:
-          path: spec.template.spec.containers[0].args[0]
-          pattern: 'exec uvicorn decider\.serve_vllm:app --host 0\.0\.0\.0 --port 8000\n?$'
-
   - it: execs vllm serve at the pinned revision for decision-vllm
     set:
       inference.framework: decision-vllm
@@ -356,17 +341,6 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: snapshot_download
 
-  - it: uses the local Decider path while respecting an explicit environment model otherwise
-    set:
-      inference.framework: decider
-      modelPath: /models/local-decider
-      inference.modelServer.env.DECIDER_MODEL: org/override
-    documentSelector: {path: kind, value: Deployment}
-    asserts:
-      - matchRegex:
-          path: spec.template.spec.containers[0].args[0]
-          pattern: "export DECIDER_MODEL='/models/local-decider'"
-
   - it: preserves a custom served name for a local vLLM checkpoint without adding a second name flag
     set:
       inference.framework: decision-vllm
@@ -380,19 +354,6 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: '--served-model-name org/model'
-
-  - it: keeps an explicitly configured Decider environment model
-    set:
-      inference.framework: decider
-      inference.modelServer.env.DECIDER_MODEL: org/override
-    documentSelector: {path: kind, value: Deployment}
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: DECIDER_MODEL, value: org/override}
-      - matchRegex:
-          path: spec.template.spec.containers[0].args[0]
-          pattern: 'if \[\[ -z "\$\{DECIDER_MODEL:-\}" \]\]'
 
   - it: enables scraping only for a server with a Prometheus endpoint
     set:

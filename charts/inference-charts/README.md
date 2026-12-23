@@ -18,7 +18,7 @@ The chart supports the following deployment types:
 - GPU-based Diffusers deployments
 - GPU-based NVIDIA NIM Container deployments
 - GPU-based NVIDIA NIM Operator deployments
-- GPU-based decision-model deployments (Kev, Strands Decider, Surogate, Decider and vLLM)
+- GPU-based decision-model deployments (Kev, Strands Decider, Surogate and vLLM)
 - Graviton (ARM64 CPU) llama.cpp deployments
 - Graviton (ARM64 CPU) VLLM deployments
 - Neuron-based VLLM deployments
@@ -214,7 +214,7 @@ The following table lists the configurable parameters of the inference-charts ch
 | `inference.modelServer.deployment.progressDeadlineSeconds`               | Deployment progress deadline (decision models)                                      | `1800`                                                                      |
 | `inference.modelServer.deployment.revisionHistoryLimit`                  | Deployment revision history limit (decision models)                                 | `2`                                                                         |
 | `llamaCpp.startupProbe`                                                  | llama.cpp startup health check; allows up to 30 minutes for model download         | `/health`, every 10s, 180 failures                                         |
-| `decisionModel.revision`                                                 | Hugging Face commit to serve (not used by decider)                                  | Not set (default branch)                                                    |
+| `decisionModel.revision`                                                 | Hugging Face commit to serve                                                       | Not set (default branch)                                                    |
 | `decisionModel.extraLabels`                                             | Labels applied only to decision resources; `extraLabels` overrides matching keys   | `{app.kubernetes.io/part-of: decision-models}`                               |
 | `decisionModel.deployment`                                              | Shared decision deployment defaults; `inference.modelServer.deployment` overrides take precedence | See `values.yaml`                                               |
 | `decisionModel.containerPort`                                            | Port the decision-model server listens on in the pod                                | `8000`                                                                      |
@@ -330,7 +330,6 @@ classifies the values file. Use the model/server name without that prefix for
 `inference.serviceName` and the Helm release name.
 
 - **d1-3B**: `values-decision-d1-3b-vllm.yaml` (vLLM, g5)
-- **Decider 35B-A3B NVFP4**: `values-decision-decider-35b-a3b-nvfp4.yaml` (Decider, g7e)
 - **Gemma 4 31B**: `values-decision-gemma-4-31b-it-vllm.yaml` (vLLM, g7e)
 - **Rune 26B-A4B v3**: `values-decision-rune-26b-a4b-v3-surogate.yaml` (Surogate, g7e)
 - **Strands Decider E2B Gemma 4 v2**: `values-decision-strands-decider-2b.yaml` (Strands Decider, g5)
@@ -566,7 +565,6 @@ These frameworks serve decision models from a CUDA/Python base image:
 | `kev`             | `python3 -m kev.serve --run /models/checkpoint` | Chart, into `/models/checkpoint` |
 | `strands-decider` | `strands-decider serve /models/checkpoint`     | Chart, into `/models/checkpoint` |
 | `surogate`        | `surogate serve /models/checkpoint`            | Chart, into `/models/checkpoint` |
-| `decider`         | `uvicorn decider.serve_vllm:app` (`DECIDER_*` env) | vLLM                        |
 | `decision-vllm`   | `vllm serve <model> --revision <revision>`     | vLLM                            |
 
 The pod runs these steps:
@@ -587,7 +585,7 @@ Override shared deployment defaults through `inference.modelServer.deployment`; 
 
 Notes:
 
-- The d1-3B, Gemma 4 31B and Decider 35B-A3B presets use the digest-pinned
+- The d1-3B and Gemma 4 31B presets use the digest-pinned
   `vllm/vllm-openai:v0.33.0` image (CUDA 13). Nodes need
   [CUDA 13-compatible NVIDIA drivers (R580 or newer)](https://docs.nvidia.com/deploy/cuda-compatibility/595/minor-version-compatibility.html).
 - GPU only. Startup can take up to 30 minutes, so the shared startup probe allows 180 × 10s and
@@ -602,7 +600,7 @@ Notes:
   disabling privilege escalation limit the privileges available during startup and HTTP request handling;
   these Python/CUDA servers do not require added capabilities.
 - Python auto-instrumentation is disabled to avoid altering the server dependencies. Prometheus scraping
-  is enabled for vLLM and Surogate; Kev, Strands and Decider have no `/metrics` endpoint.
+  is enabled for vLLM and Surogate.
 - The NVIDIA container runtime provides the CUDA and NVML driver libraries.
 - The shared runtime class is `nvidia`. The NVIDIA GPU Operator creates that RuntimeClass
   (`enable_nvidia_gpu_operator = true` in the AI on EKS infrastructure); without it, pods are rejected.
@@ -621,8 +619,7 @@ decisionModel:
 
 The claim must exist in the pod namespace (`inference.serviceNamespace`) and support the pod's access requirements. With a PVC,
 `modelCacheSize` does not set its capacity. To serve weights already stored on it, set `modelPath` to their
-directory under `/models`; native servers skip the Hugging Face download, `decision-vllm` serves that path,
-and Decider receives it through `DECIDER_MODEL`.
+directory under `/models`. Native servers skip the Hugging Face download and `decision-vllm` serves that path.
 
 ## S3 Model Copy
 
@@ -970,12 +967,6 @@ The chart downloads the pinned Gemma checkpoint from Hugging Face at startup.
 
 ```bash
 helm install strands-decider-2b ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-strands-decider-2b.yaml
-```
-
-### Deploy Decider 35B-A3B decision model
-
-```bash
-helm install decider-35b-a3b-nvfp4 ai-on-eks/inference-charts -f https://raw.githubusercontent.com/awslabs/ai-on-eks-charts/refs/heads/main/charts/inference-charts/values-decision-decider-35b-a3b-nvfp4.yaml
 ```
 
 ### Deploy Rune 26B-A4B v3 decision model

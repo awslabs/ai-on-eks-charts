@@ -66,7 +66,7 @@ app.kubernetes.io/component: {{.Values.inference.serviceName}}
 
 {{- define "inference-charts.modelParameters" -}}
 {{- $modelParameters := .Values.modelParameters -}}
-{{- $nativeDecisionServer := has .Values.inference.framework (list "kev" "strands-decider" "surogate" "decider") -}}
+{{- $nativeDecisionServer := has .Values.inference.framework (list "kev" "strands-decider" "surogate") -}}
 {{- $args := list -}}
 {{ $tpsize := 1 -}}
 {{- range $key, $value := $modelParameters -}}
@@ -220,7 +220,7 @@ set -euo pipefail
 python3 -m pip install --no-cache-dir{{ with .indexUrl }} --index-url {{ . | squote }}{{ end }}{{ range .packages }} {{ . | squote }}{{ end }}
 {{- end }}
 python3 -c 'import torch; assert torch.cuda.is_available(), "CUDA is unavailable"; print("CUDA preflight:", torch.cuda.get_device_name(0))'
-{{- /* decider and decision-vllm load the model through vLLM, which downloads it itself. */}}
+{{- /* decision-vllm downloads the model through vLLM. */}}
 {{- if and (not .Values.modelPath) (has $framework (list "kev" "strands-decider" "surogate")) }}
 python3 -c 'from huggingface_hub import snapshot_download; snapshot_download(repo_id="{{ .Values.model }}",{{ with $dm.revision }} revision="{{ . }}",{{ end }} local_dir="/models/checkpoint")'
 {{- end }}
@@ -231,15 +231,6 @@ exec python3 -m kev.serve --run {{ $checkpoint }} --host 0.0.0.0 --port {{ $dm.c
 exec strands-decider serve {{ $checkpoint }} --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
 {{- else if eq $framework "surogate" }}
 exec surogate serve {{ $checkpoint }} --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
-{{- else if eq $framework "decider" }}
-{{- with .Values.modelPath }}
-export DECIDER_MODEL={{ . | squote }}
-{{- else }}
-if [[ -z "${DECIDER_MODEL:-}" ]]; then
-  export DECIDER_MODEL={{ .Values.model | squote }}
-fi
-{{- end }}
-exec uvicorn decider.serve_vllm:app --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
 {{- else }}
 exec vllm serve {{ (.Values.modelPath | default .Values.model) | squote }}{{ with $dm.revision }} --revision {{ . }}{{ end }} --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
 {{- end }}
