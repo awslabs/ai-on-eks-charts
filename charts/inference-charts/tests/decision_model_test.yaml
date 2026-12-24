@@ -42,6 +42,9 @@ tests:
       - equal:
           path: spec.template.spec.runtimeClassName
           value: nvidia
+      - equal:
+          path: spec.template.spec.volumes[0]
+          value: {name: model-cache, emptyDir: {sizeLimit: 100Gi}}
 
   - it: uses configurable decision defaults from values.yaml
     set:
@@ -310,7 +313,7 @@ tests:
 
   - it: serves a local checkpoint from an existing PVC without downloading or adding vLLM flags
     set:
-      decisionModel.modelCacheExistingClaim: model-weights
+      inference.modelServer.storage.existingClaim: model-weights
       modelPath: /models/model weights
       vllm.loadFormat: runai_streamer
     documentSelector: {path: kind, value: Deployment}

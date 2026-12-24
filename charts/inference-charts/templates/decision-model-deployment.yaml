@@ -166,9 +166,9 @@ spec:
       {{- end }}
       volumes:
         - name: model-cache
-          {{- if $dm.modelCacheExistingClaim }}
+          {{- with (.Values.inference.modelServer.storage | default dict).existingClaim }}
           persistentVolumeClaim:
-            claimName: {{ $dm.modelCacheExistingClaim | quote }}
+            claimName: {{ . | quote }}
           {{- else }}
           emptyDir:
             sizeLimit: {{ $dm.modelCacheSize }}

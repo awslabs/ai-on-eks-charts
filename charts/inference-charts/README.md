@@ -192,6 +192,7 @@ The following table lists the configurable parameters of the inference-charts ch
 | `inference.modelServer.vllmVersion`                                      | VLLM version (for Ray deployments)                                                  | Not set                                                                     |
 | `inference.modelServer.pythonVersion`                                    | Python version (for Ray deployments)                                                | Not set                                                                     |
 | `inference.modelServer.env`                                              | Custom environment variables                                                        | `{}`                                                                        |
+| `inference.modelServer.storage.existingClaim`                            | Existing PVC for model files in `inference.serviceNamespace` (used by decision models) | `""`                                                                      |
 | `inference.modelServer.deployment.replicas`                              | Number of replicas                                                                  | `1`                                                                         |
 | `inference.modelServer.deployment.strategy`                             | Deployment update strategy (vLLM and AIBrix)                                        | Kubernetes default (`RollingUpdate`)                                        |
 | `inference.modelServer.deployment.progressDeadlineSeconds`              | Rollout progress deadline (vLLM and AIBrix)                                         | Kubernetes default (`600`)                                                  |
@@ -220,7 +221,6 @@ The following table lists the configurable parameters of the inference-charts ch
 | `decisionModel.containerPort`                                            | Port the decision-model server listens on in the pod                                | `8000`                                                                      |
 | `decisionModel.pipInstalls`                                              | Ordered `pip install` steps: `{packages: [...], indexUrl: ...}`                     | `[]`                                                                        |
 | `decisionModel.modelCacheSize`                                           | Size limit of the `/models` emptyDir (HF cache + checkpoint)                        | `100Gi`                                                                     |
-| `decisionModel.modelCacheExistingClaim`                                  | Existing PVC mounted at `/models` instead of emptyDir; claim must be in `inference.serviceNamespace` | `""`                                                        |
 | `decisionModel.extraEnv`                                                 | Extra env vars in Kubernetes EnvVar form (supports `valueFrom` secrets)             | `[]`                                                                        |
 | `decisionModel.startupProbe`                                             | Decision-model startup probe                                                        | HTTP `/health` on `http`, every 10s, 180 failures                            |
 | `inference.rayOptions.rayVersion`                                        | Ray version to use                                                                  | `2.47.0`                                                                    |
@@ -613,13 +613,15 @@ Notes:
 The `/models` cache uses `emptyDir` by default. To persist it across pod replacements, supply an existing PVC:
 
 ```yaml
-decisionModel:
-  modelCacheExistingClaim: decision-model-cache
+inference:
+  modelServer:
+    storage:
+      existingClaim: model-weights
 ```
 
-The claim must exist in the pod namespace (`inference.serviceNamespace`) and support the pod's access requirements. With a PVC,
-`modelCacheSize` does not set its capacity. To serve weights already stored on it, set `modelPath` to their
-directory under `/models`. Native servers skip the Hugging Face download and `decision-vllm` serves that path.
+The claim must exist in the pod namespace (`inference.serviceNamespace`) and support the pod's access requirements.
+The PVC supplies its own capacity. To serve weights already stored on it, set `modelPath` to their directory under
+`/models`. Native servers skip the Hugging Face download and `decision-vllm` serves that path.
 
 ## S3 Model Copy
 

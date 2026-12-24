@@ -75,8 +75,6 @@ decisionModel:
   pipInstalls: []
   # Size limit of the /models emptyDir that holds the Hugging Face cache and the checkpoint.
   modelCacheSize: 100Gi
-  # Existing PVC to mount at /models instead of emptyDir; it must be in inference.serviceNamespace.
-  modelCacheExistingClaim: ""
   # Extra container env vars in Kubernetes EnvVar form; use this for values from Secrets,
   # e.g. [{name: KEV_API_KEY, valueFrom: {secretKeyRef: {name: kev-api-key, key: api-key}}}]
   extraEnv: []
@@ -174,6 +172,9 @@ inference:
     image:
       repository: vllm/vllm-openai
       tag: latest
+    storage:
+      # Existing PVC for model files in inference.serviceNamespace (used by decision models).
+      existingClaim: ""
     deployment:
       replicas: 1
       strategy: {} # vLLM/AIBrix Deployment strategy; e.g. {type: Recreate}
