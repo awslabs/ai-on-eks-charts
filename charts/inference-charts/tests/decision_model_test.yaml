@@ -2,7 +2,7 @@ suite: decision-model deployment regressions
 templates:
   - templates/decision-model-deployment.yaml
 set:
-  inference.framework: kev
+  inference.framework: strands-decider
   inference.accelerator: gpu
   model: org/model
 tests:
@@ -18,7 +18,7 @@ tests:
       inference.accelerator: neuron
     asserts:
       - failedTemplate:
-          errorMessage: "inference.framework kev requires inference.accelerator: gpu"
+          errorMessage: "inference.framework strands-decider requires inference.accelerator: gpu"
 
   - it: uses shared deployment defaults when settings are unset
     documentSelector: {path: kind, value: Deployment}
@@ -39,9 +39,8 @@ tests:
           path: spec.template.spec.tolerations
           value:
             - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
-      - equal:
+      - notExists:
           path: spec.template.spec.runtimeClassName
-          value: nvidia
       - equal:
           path: spec.template.spec.volumes[0]
           value: {name: model-cache, emptyDir: {sizeLimit: 100Gi}}
@@ -150,14 +149,14 @@ tests:
           value:
             - {key: custom-gpu, operator: Exists, effect: NoSchedule}
 
-  - it: installs pinned packages, downloads the pinned revision, and execs the Kev server
+  - it: installs configured packages, downloads the pinned revision, and starts Strands Decider
     set:
       decisionModel.revision: abc123
       decisionModel.containerPort: 8008
       decisionModel.pipInstalls:
         - indexUrl: https://download.pytorch.org/whl/cu128
           packages: [torch==2.8.0]
-        - packages: ["kev[serve] @ https://example.com/kev.tar.gz"]
+        - packages: ["sample-package[serve] @ https://example.com/sample-package.tar.gz"]
     documentSelector: {path: kind, value: Deployment}
     asserts:
       - matchRegex:
@@ -165,13 +164,16 @@ tests:
           pattern: "python3 -m pip install --no-cache-dir --index-url 'https://download.pytorch.org/whl/cu128' 'torch==2.8.0'\n"
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: "python3 -m pip install --no-cache-dir 'kev\\[serve\\] @ https://example.com/kev.tar.gz'\n"
+          pattern: "python3 -m pip install --no-cache-dir 'sample-package\\[serve\\] @ https://example.com/sample-package.tar.gz'\n"
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: 'snapshot_download\(repo_id="org/model", revision="abc123", local_dir="/models/checkpoint"\)'
+          pattern: 'checkpoint="\$\(python3 - ''org/model'' ''abc123'' <<''PY''\n'
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: 'exec python3 -m kev\.serve --run /models/checkpoint --host 0\.0\.0\.0 --port 8008\n?$'
+          pattern: 'print\(snapshot_download\(repo_id=sys\.argv\[1\], revision=sys\.argv\[2\] or None, cache_dir="/models/cache/hub"\)\)'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec strands-decider serve "\$checkpoint" --host 0\.0\.0\.0 --port 8008\n?$'
       - equal:
           path: spec.template.spec.containers[0].ports[0].containerPort
           value: 8008
@@ -187,7 +189,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: 'exec strands-decider serve /models/checkpoint --host 0\.0\.0\.0 --port 8000 --device cuda --max-batch 16 --model-name served-name\n?$'
+          pattern: 'exec strands-decider serve "\$checkpoint" --host 0\.0\.0\.0 --port 8000 --device cuda --max-batch 16 --model-name served-name\n?$'
       - notMatchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: '%!|--tensor-parallel-size'
@@ -208,7 +210,7 @@ tests:
           content: {name: HF_HUB_OFFLINE, value: "0"}
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: 'snapshot_download\(repo_id="StrandsAgents/strands-decider-E2B-gemma4-v2-2611", revision="[0-9a-f]{40}", local_dir="/models/checkpoint"\)'
+          pattern: 'checkpoint="\$\(python3 - ''StrandsAgents/strands-decider-E2B-gemma4-v2-2611'' ''[0-9a-f]{40}'' <<''PY''\n'
       - notMatchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'pip install'
@@ -223,10 +225,10 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: 'snapshot_download\(repo_id="org/model", revision="abc123", local_dir="/models/checkpoint"\)'
+          pattern: 'checkpoint="\$\(python3 - ''org/model'' ''abc123'' <<''PY''\n'
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: 'exec surogate serve /models/checkpoint --host 0\.0\.0\.0 --port 8000 --max-num-seqs 8\n?$'
+          pattern: 'exec surogate serve "\$checkpoint" --host 0\.0\.0\.0 --port 8000 --max-num-seqs 8\n?$'
 
   - it: execs vllm serve at the pinned revision for decision-vllm
     set:
@@ -243,12 +245,12 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: "exec vllm serve 'org/model' --revision abc123 --host 0\\.0\\.0\\.0 --port 8000 --tensor-parallel-size 1\n?$"
 
-  - it: omits the revision when none is pinned
+  - it: uses the Hub default revision when none is pinned
     documentSelector: {path: kind, value: Deployment}
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: 'snapshot_download\(repo_id="org/model", local_dir="/models/checkpoint"\)'
+          pattern: 'checkpoint="\$\(python3 - ''org/model'' '''' <<''PY''\n'
 
   - it: preserves required node affinity alongside the chart's pod affinity
     set:
@@ -329,7 +331,7 @@ tests:
           pattern: 'snapshot_download|--load-format|--served-model-name|--tensor-parallel-size'
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: "exec python3 -m kev\\.serve --run '/models/model weights'"
+          pattern: 'checkpoint=''/models/model weights''\nexec strands-decider serve "\$checkpoint"'
 
   - it: serves a local vLLM checkpoint with its original model name
     set:
@@ -407,6 +409,21 @@ tests:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
           value: /health
 
+  - it: inherits probe handlers and timings when overriding individual probe fields
+    set:
+      decisionModel.deployment.livenessProbe.initialDelaySeconds: 4
+      decisionModel.deployment.livenessProbe.failureThreshold: 5
+      inference.modelServer.deployment.readinessProbe.timeoutSeconds: 10
+      inference.modelServer.deployment.livenessProbe.initialDelaySeconds: 0
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value: {httpGet: {path: /health, port: http}, periodSeconds: 10, timeoutSeconds: 10, failureThreshold: 3}
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value: {httpGet: {path: /health, port: http}, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 5, initialDelaySeconds: 0}
+
   - it: replaces inherited HTTP probes with TCP handlers
     set:
       decisionModel.startupProbe:
@@ -435,8 +452,19 @@ tests:
       - notExists:
           path: spec.template.metadata.annotations["prometheus.io/port"]
 
+  - it: lets a workload select an explicit runtime class
+    set:
+      decisionModel.deployment.runtimeClassName: custom-nvidia
+      inference.modelServer.deployment.runtimeClassName: nvidia
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - equal:
+          path: spec.template.spec.runtimeClassName
+          value: nvidia
+
   - it: lets deployment overrides replace probe handlers and disable the runtime class
     set:
+      decisionModel.deployment.runtimeClassName: nvidia
       inference.modelServer.deployment.runtimeClassName: ""
       inference.modelServer.deployment.readinessProbe:
         exec: {command: ["/bin/true"]}
@@ -463,7 +491,7 @@ tests:
           path: spec.template.metadata.labels["app.kubernetes.io/part-of"]
           value: custom-models
 
-  - it: relies on the NVIDIA runtime without explicit host driver mounts
+  - it: omits explicit host driver mounts
     documentSelector: {path: kind, value: Deployment}
     asserts:
       - notMatchRegex:

@@ -18,10 +18,11 @@ Use `values-<model-name>-<framework>.yaml` for ordinary model presets and `value
 - S3 staging companions are prefixed `values-s3-copy-` (`values-s3-copy-glm-5-2.yaml`).
 - Decision models use the `values-decision-` prefix to group their files. Drop the suffix when the server matches the model family (`values-decision-strands-decider-2b.yaml`); otherwise keep the server suffix (`values-decision-rune-26b-a4b-v3-surogate.yaml`, `values-decision-gemma-4-31b-it-vllm.yaml`, `values-decision-d1-3b-vllm.yaml`).
 - The `decision-` prefix classifies the file. Use the model/server portion for `inference.serviceName` and the Helm release name, e.g. `strands-decider-2b` or `d1-3b-vllm`.
-- Decision presets inherit labels, NVIDIA runtime, deployment settings and health probes
+- Decision presets inherit labels, deployment settings and health probes
   from `decisionModel` in `values.yaml`, plus the existing namespace, replica and GPU defaults.
   Keep only model-specific overrides in the preset. When replacing an inherited HTTP probe with
-  a TCP probe, set `httpGet: null`. The NVIDIA runtime supplies the driver libraries.
+  a TCP probe, set `httpGet: null`. Leave the RuntimeClass unset for EKS Auto Mode.
+  Set `inference.modelServer.deployment.runtimeClassName` when the deployment requires a named RuntimeClass.
 
 ## Choose a Framework
 
@@ -34,7 +35,7 @@ Use `values-<model-name>-<framework>.yaml` for ordinary model presets and `value
 | Triton front-end required                                     | `triton-vllm`                            | `triton-vllm-deployment.yaml`                       |
 | AIBrix runtime                                                | `aibrix`                                 | `vllm-deployment.yaml` (adds `--served-model-name`) |
 | Image generation                                              | `diffusers`                              | `diffusers-deployment.yaml`                         |
-| Decision model with its own Python server (Kev, Strands)      | `kev` / `strands-decider`                | `decision-model-deployment.yaml`                    |
+| Decision model on Strands Decider                            | `strands-decider`                        | `decision-model-deployment.yaml`                    |
 | Decision model on Surogate or stock vLLM                     | `surogate` / `decision-vllm`           | `decision-model-deployment.yaml`                    |
 | NVIDIA NIM                                                    | `nim-container` / NIM operator values    | `nim-*.yaml`                                        |
 | Trainium/Inferentia                                           | any vllm variant + `accelerator: neuron` | same, neuron resources                              |

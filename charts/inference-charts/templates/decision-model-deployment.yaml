@@ -1,4 +1,4 @@
-{{- if has .Values.inference.framework (list "kev" "strands-decider" "surogate" "decision-vllm") }}
+{{- if has .Values.inference.framework (list "strands-decider" "surogate" "decision-vllm") }}
 {{- if ne .Values.inference.accelerator "gpu" }}
 {{- fail (printf "inference.framework %s requires inference.accelerator: gpu" .Values.inference.framework) }}
 {{- end }}
@@ -117,9 +117,9 @@ spec:
           startupProbe:
             {{- toYaml $dm.startupProbe | nindent 12 }}
           readinessProbe:
-            {{- toYaml ($deployment.readinessProbe | default $defaults.readinessProbe) | nindent 12 }}
+            {{- include "inference-charts.decisionModelProbe" (dict "defaults" $defaults.readinessProbe "override" $deployment.readinessProbe) | nindent 12 }}
           livenessProbe:
-            {{- toYaml ($deployment.livenessProbe | default $defaults.livenessProbe) | nindent 12 }}
+            {{- include "inference-charts.decisionModelProbe" (dict "defaults" $defaults.livenessProbe "override" $deployment.livenessProbe) | nindent 12 }}
           {{- with $deployment.lifecycle }}
           lifecycle:
             {{- toYaml . | nindent 12 }}
