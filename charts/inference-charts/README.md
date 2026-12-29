@@ -18,7 +18,7 @@ The chart supports the following deployment types:
 - GPU-based Diffusers deployments
 - GPU-based NVIDIA NIM Container deployments
 - GPU-based NVIDIA NIM Operator deployments
-- GPU-based decision-model deployments (Kev, Strands Decider, Surogate and vLLM)
+- GPU-based decision-model deployments (Strands Decider, Surogate and vLLM)
 - Graviton (ARM64 CPU) llama.cpp deployments
 - Graviton (ARM64 CPU) VLLM deployments
 - Neuron-based VLLM deployments
@@ -184,7 +184,7 @@ The following table lists the configurable parameters of the inference-charts ch
 |--------------------------------------------------------------------------|-------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
 | `global.image.pullPolicy`                                                | Global image pull policy                                                            | `IfNotPresent`                                                              |
 | `inference.accelerator`                                                  | Accelerator type to use (gpu, neuron, or graviton)                                  | `gpu`                                                                       |
-| `inference.framework`                                                    | Framework type to use (vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, kev, strands-decider, surogate, decider, decision-vllm, diffusers, nim-container, or nim-operator) | Not set                                                                    |
+| `inference.framework`                                                    | Framework type to use (vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, strands-decider, surogate, decision-vllm, diffusers, nim-container, or nim-operator) | Not set                                                                    |
 | `inference.serviceName`                                                  | Name of the inference service                                                       | `inference`                                                                 |
 | `inference.serviceNamespace`                                             | Namespace for the inference service                                                 | `default`                                                                   |
 | `inference.modelServer.image.repository`                                 | Model server image repository                                                       | `vllm/vllm-openai`                                                          |
@@ -210,7 +210,7 @@ The following table lists the configurable parameters of the inference-charts ch
 | `inference.modelServer.deployment.nodeAffinity`                          | Pod node affinity (decision models)                                                 | `{}`                                                                        |
 | `inference.modelServer.deployment.instanceFamily`                        | Instance family using Karpenter or EKS Auto Mode labels (decision models); `instanceType` takes precedence | Not set                                                        |
 | `inference.modelServer.deployment.podAnnotations`                        | Extra pod annotations, merged over the defaults (decision models)                   | Python auto-instrumentation off; Prometheus `/metrics` scraping enabled for decision-vllm and surogate |
-| `inference.modelServer.deployment.runtimeClassName`                      | Pod runtime class (decision models); `""` omits it                                 | Not set (decision models: `nvidia`)                                         |
+| `inference.modelServer.deployment.runtimeClassName`                       | Optional pod RuntimeClass (decision models). `""` clears a shared setting.           | Not set                                                                     |
 | `inference.modelServer.deployment.strategy`                              | Deployment update strategy (decision models)                                        | `{type: Recreate}`                                                          |
 | `inference.modelServer.deployment.progressDeadlineSeconds`               | Deployment progress deadline (decision models)                                      | `1800`                                                                      |
 | `inference.modelServer.deployment.revisionHistoryLimit`                  | Deployment revision history limit (decision models)                                 | `2`                                                                         |
@@ -261,7 +261,7 @@ The chart provides configuration for various model parameters:
 | `modelParameters.enablePrefixCaching`       | Enable prefix caching                 | `true`                      |
 | `modelParameters.pipeline`                  | Pipeline type for diffusers framework | Not set                     |
 
-**Note**: Model parameters, including YAML numbers, are converted to command-line arguments in kebab-case (e.g. `maxNumSeqs` becomes `--max-num-seqs`). Boolean `true` emits a flag, `false` omits it. For diffusers deployments, `pipeline` specifies the diffusion pipeline type. For llama.cpp and the native decision servers (kev, strands-decider, surogate and decider), no vLLM-only tensor parallel flag is added automatically.
+**Note**: Model parameters, including YAML numbers, are converted to command-line arguments in kebab-case (e.g. `maxNumSeqs` becomes `--max-num-seqs`). Boolean `true` emits a flag, `false` omits it. For diffusers deployments, `pipeline` specifies the diffusion pipeline type. For llama.cpp and the native decision servers (strands-decider and surogate), no vLLM-only tensor parallel flag is added automatically.
 
 For SGLang language models, use [SGLang server arguments](https://docs.sglang.io/docs/advanced_features/server_arguments) such as `contextLength`, `memFractionStatic`, or `enableMetrics`, not their vLLM equivalents. The chart sets `--tensor-parallel-size` to the container's `nvidia.com/gpu` limit unless `tensorParallelSize` or `tpSize` is supplied.
 
@@ -325,7 +325,7 @@ The chart includes pre-configured values files for the following models:
 
 Decision-model values files use `values-decision-<model>[-<server>].yaml` so they sort together.
 Include the server suffix when it differs from the model family (`-vllm`, `-surogate`); omit it
-when the server matches the family (Strands Decider, Decider). The `decision-` prefix
+when the server matches the family (Strands Decider). The `decision-` prefix
 classifies the values file. Use the model/server name without that prefix for
 `inference.serviceName` and the Helm release name.
 
@@ -560,28 +560,26 @@ curl -X POST http://localhost:8000/v1/generations \
 
 These frameworks serve decision models from a CUDA/Python base image:
 
-| `framework`       | Server                                         | Model download                  |
-| ----------------- | ---------------------------------------------- | ------------------------------- |
-| `kev`             | `python3 -m kev.serve --run /models/checkpoint` | Chart, into `/models/checkpoint` |
-| `strands-decider` | `strands-decider serve /models/checkpoint`     | Chart, into `/models/checkpoint` |
-| `surogate`        | `surogate serve /models/checkpoint`            | Chart, into `/models/checkpoint` |
-| `decision-vllm`   | `vllm serve <model> --revision <revision>`     | vLLM                            |
+| `framework`       | Server                                     | Model download                  |
+| ----------------- | ------------------------------------------ | ------------------------------- |
+| `strands-decider` | `strands-decider serve <checkpoint>`       | Chart, into `/models/cache/hub` |
+| `surogate`        | `surogate serve <checkpoint>`              | Chart, into `/models/cache/hub` |
+| `decision-vllm`   | `vllm serve <model> --revision <revision>` | vLLM                            |
 
 The pod runs these steps:
 
 1. Runs each `decisionModel.pipInstalls` step in order (pin every package).
 2. Fails fast if CUDA is unavailable, before downloading model weights.
-3. For `kev`, `strands-decider` and `surogate`, downloads `model` at `decisionModel.revision` from Hugging Face
-   into `/models/checkpoint`, unless `modelPath` points to an existing local checkpoint.
+3. For `strands-decider` and `surogate` with `modelPath` unset, downloads `model` at `decisionModel.revision`
+   into the Hugging Face snapshot cache and uses the returned path as the checkpoint.
 4. Execs the server, with `modelParameters` as flags.
 
-The decision presets inherit shared settings from `values.yaml`: the `decision-models` label,
-NVIDIA runtime class, probes, rollout settings, tolerations and pod
-annotations. These live under `decisionModel` so they apply only to decision servers. The namespace
+The decision presets inherit shared settings from `values.yaml`, including the `decision-models` label,
+probes, rollout settings, tolerations and pod annotations. These live under `decisionModel` so they apply
+only to decision servers. The namespace
 (`default`), replica count (`1`) and GPU request/limit (`1`) use the existing chart-wide defaults.
 Keep model revisions, images, packages, server flags, resource sizing and node placement in the preset.
-Override shared deployment defaults through `inference.modelServer.deployment`; an empty runtime class
-(`runtimeClassName: ""`) omits it.
+Override shared deployment defaults through `inference.modelServer.deployment`.
 
 Notes:
 
@@ -593,22 +591,27 @@ Notes:
 - Unset or `null` deployment settings use a 120-second termination grace period and the `nvidia.com/gpu`
   `Exists` `NoSchedule` toleration. Set `inference.modelServer.deployment.terminationGracePeriodSeconds: 0`
   for immediate shutdown or `inference.modelServer.deployment.tolerations: []` to clear tolerations.
-- Probes default to HTTP `/health` checks on the `http` port. To use TCP checks, set
-  `httpGet: null` and add a `tcpSocket` handler. The probe timings carry over.
+- Probes default to HTTP `/health` checks on the `http` port. To adjust a single timing, set a field
+  such as `inference.modelServer.deployment.readinessProbe.timeoutSeconds: 10`. Readiness and liveness
+  inherit the handler and any unspecified timings. Supplying a handler under
+  `inference.modelServer.deployment` replaces the entire probe. To change a shared probe to TCP under
+  `decisionModel`, set `httpGet: null` and add a `tcpSocket` handler to retain its timings.
 - The pod runs with `automountServiceAccountToken: false` because the server does not call the Kubernetes API.
   `RuntimeDefault` applies the container runtime's syscall filter. Dropping all Linux capabilities and
   disabling privilege escalation limit the privileges available during startup and HTTP request handling;
   these Python/CUDA servers do not require added capabilities.
 - Python auto-instrumentation is disabled to avoid altering the server dependencies. Prometheus scraping
   is enabled for vLLM and Surogate.
-- The NVIDIA container runtime provides the CUDA and NVML driver libraries.
-- The shared runtime class is `nvidia`. The NVIDIA GPU Operator creates that RuntimeClass
-  (`enable_nvidia_gpu_operator = true` in the AI on EKS infrastructure); without it, pods are rejected.
+- Decision-model pods use the node's default container runtime unless you specify a RuntimeClass.
+  EKS Auto Mode provides the NVIDIA drivers and device plugin for pods that request `nvidia.com/gpu`.
+  [EKS Auto Mode GPU example](https://docs.aws.amazon.com/eks/latest/userguide/auto-accelerated.html)
+- If your GPU nodes require an explicit `nvidia` RuntimeClass, verify that it exists and set
+  `inference.modelServer.deployment.runtimeClassName: nvidia`. To opt in across decision models, set
+  `decisionModel.deployment.runtimeClassName`. Set the per-workload value to `""` to clear that shared setting.
 - Scheduling uses `inference.modelServer.deployment.instanceFamily` for g7e or g5, with a helper generating
   alternatives for Karpenter and EKS Auto Mode. Custom required `nodeAffinity` terms are combined with the family
   requirement. An exact `instanceType` takes precedence over `instanceFamily`.
-- The Service defaults to `ClusterIP`. Keep unauthenticated servers cluster-internal. To require bearer
-  authentication for Kev, supply `KEV_API_KEY` through `decisionModel.extraEnv`.
+- The Service defaults to `ClusterIP`. Keep unauthenticated servers cluster-internal.
 
 The `/models` cache uses `emptyDir` by default. To persist it across pod replacements, supply an existing PVC:
 
@@ -622,6 +625,10 @@ inference:
 The claim must exist in the pod namespace (`inference.serviceNamespace`) and support the pod's access requirements.
 The PVC supplies its own capacity. To serve weights already stored on it, set `modelPath` to their directory under
 `/models`. Native servers skip the Hugging Face download and `decision-vllm` serves that path.
+
+If the Hub is unreachable, the chart can start a native server from a cached snapshot for the requested revision.
+A missing snapshot stops startup. Pin `decisionModel.revision` to a full commit SHA to select exact weights. Branches
+and tags, including the default branch when the revision is omitted, can resolve to the last locally cached commit.
 
 ## S3 Model Copy
 

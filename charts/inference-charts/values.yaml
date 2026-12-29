@@ -58,10 +58,10 @@ llamaCpp:
     periodSeconds: 10
     failureThreshold: 180
 
-# Decision-model servers (framework: kev, strands-decider, surogate, or decision-vllm) settings.
+# Decision-model servers (framework: strands-decider, surogate, or decision-vllm) settings.
 # The pod starts from a CUDA/Python base image, pip-installs the pinned server packages, checks CUDA,
-# then execs the server. kev, strands-decider, and surogate first download the model snapshot into
-# /models/checkpoint. The decision-vllm server downloads the model through vLLM. GPU only.
+# then execs the server. strands-decider and surogate serve a Hugging Face snapshot from
+# /models/cache/hub or use an explicit modelPath. The decision-vllm server downloads through vLLM. GPU only.
 decisionModel:
   # Labels applied only to decision-model resources, merged with extraLabels.
   extraLabels:
@@ -73,10 +73,10 @@ decisionModel:
   # pip install invocations, run in order at startup.
   # Each entry: {packages: [<requirement specifier or pip flag>, ...], indexUrl: <optional --index-url>}
   pipInstalls: []
-  # Size limit of the /models emptyDir that holds the Hugging Face cache and the checkpoint.
+  # Size limit of the /models emptyDir that holds the Hugging Face cache.
   modelCacheSize: 100Gi
   # Extra container env vars in Kubernetes EnvVar form; use this for values from Secrets,
-  # e.g. [{name: KEV_API_KEY, valueFrom: {secretKeyRef: {name: kev-api-key, key: api-key}}}]
+  # e.g. [{name: MODEL_API_KEY, valueFrom: {secretKeyRef: {name: model-api-key, key: api-key}}}]
   extraEnv: []
   # Allow 30 minutes for installs and downloads.
   startupProbe:
@@ -88,7 +88,6 @@ decisionModel:
     failureThreshold: 180
   # Decision-only defaults; inference.modelServer.deployment overrides take precedence.
   deployment:
-    runtimeClassName: nvidia
     strategy:
       type: Recreate
     progressDeadlineSeconds: 1800
@@ -140,7 +139,7 @@ inference:
   # graviton runs on ARM64 CPU instances (no GPU/Neuron device plugin), e.g. llama.cpp or CPU vLLM builds.
   accelerator: gpu
 
-  # Framework type: vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, kev, strands-decider, surogate, decision-vllm, diffusers, nim-container, or nim-operator
+  # Framework type: vllm, sglang, ray-vllm, triton-vllm, aibrix, lws-vllm, llama-cpp, strands-decider, surogate, decision-vllm, diffusers, nim-container, or nim-operator
   framework:
 
   #Ray Specific Options
@@ -177,8 +176,12 @@ inference:
       existingClaim: ""
     deployment:
       replicas: 1
-      strategy: {} # vLLM/AIBrix Deployment strategy; e.g. {type: Recreate}
-      progressDeadlineSeconds: # vLLM/AIBrix Deployment rollout deadline; Kubernetes defaults to 600
+      # Deployment strategy for vLLM/AIBrix and decision models. Kubernetes defaults to RollingUpdate
+      # for vLLM/AIBrix. Decision models default to {type: Recreate} to free the GPU before starting the new pod.
+      strategy: {}
+      # Rollout deadline in seconds for vLLM/AIBrix and decision models. Kubernetes defaults to 600
+      # for vLLM/AIBrix. Decision models default to 1800 for package installs and weight downloads.
+      progressDeadlineSeconds:
       maxReplicas: 2
       minReplicas: 1
       sharedMemory: 1Gi
@@ -309,11 +312,8 @@ inference:
       # Application Signals / OpenTelemetry Python auto-instrumentation. Prometheus scraping is enabled
       # only for decision-vllm and surogate, at /metrics on decisionModel.containerPort.
       podAnnotations: {}
-      progressDeadlineSeconds: # decision-model only; decision-model default 1800 (package installs + weight download)
       readinessProbe: {} # e.g. {httpGet: {path: /health, port: 8000}, periodSeconds: 10}
       revisionHistoryLimit: # decision-model only; decision-model default 2
-      runtimeClassName: # decision-model only; default nvidia; set "" to omit
-      strategy: {} # decision-model only; decision-model default {type: Recreate} to free a single-GPU node before the new pod starts
       terminationGracePeriodSeconds: # decision-model default 120; set 0 for immediate shutdown
       # Unset/null uses the decision-model GPU toleration; [] explicitly clears tolerations.
       tolerations: # e.g. [{key: "nvidia.com/gpu", operator: "Exists", effect: "NoSchedule"}]

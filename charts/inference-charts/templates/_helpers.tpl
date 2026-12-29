@@ -66,7 +66,7 @@ app.kubernetes.io/component: {{.Values.inference.serviceName}}
 
 {{- define "inference-charts.modelParameters" -}}
 {{- $modelParameters := .Values.modelParameters -}}
-{{- $nativeDecisionServer := has .Values.inference.framework (list "kev" "strands-decider" "surogate") -}}
+{{- $nativeDecisionServer := has .Values.inference.framework (list "strands-decider" "surogate") -}}
 {{- $args := list -}}
 {{ $tpsize := 1 -}}
 {{- range $key, $value := $modelParameters -}}
@@ -203,6 +203,22 @@ precedence over the family, while custom nodeAffinity remains in effect.
 {{- end -}}
 {{- end -}}
 
+{{/* Give timing overrides the shared probe fields. An explicit handler replaces the probe. */}}
+{{- define "inference-charts.decisionModelProbe" -}}
+{{- $probe := .defaults -}}
+{{- with .override -}}
+{{- if pick . "httpGet" "tcpSocket" "exec" "grpc" -}}
+{{- $probe = . -}}
+{{- else -}}
+{{- $probe = deepCopy ($probe | default dict) -}}
+{{- range $field, $value := . -}}
+{{- $_ := set $probe $field $value -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $probe -}}
+{{- end -}}
+
 {{/*
 Startup script for the decision-model servers.
 The pod installs any configured packages, checks CUDA, stages the model if needed,
@@ -211,26 +227,30 @@ then execs the server.
 {{- define "inference-charts.decisionModelStartScript" -}}
 {{- $dm := .Values.decisionModel -}}
 {{- $framework := .Values.inference.framework -}}
-{{- $checkpoint := "/models/checkpoint" -}}
-{{- with .Values.modelPath -}}
-{{- $checkpoint = . | squote -}}
-{{- end -}}
 set -euo pipefail
 {{- range $dm.pipInstalls }}
 python3 -m pip install --no-cache-dir{{ with .indexUrl }} --index-url {{ . | squote }}{{ end }}{{ range .packages }} {{ . | squote }}{{ end }}
 {{- end }}
 python3 -c 'import torch; assert torch.cuda.is_available(), "CUDA is unavailable"; print("CUDA preflight:", torch.cuda.get_device_name(0))'
 {{- /* decision-vllm downloads the model through vLLM. */}}
-{{- if and (not .Values.modelPath) (has $framework (list "kev" "strands-decider" "surogate")) }}
-python3 -c 'from huggingface_hub import snapshot_download; snapshot_download(repo_id="{{ .Values.model }}",{{ with $dm.revision }} revision="{{ . }}",{{ end }} local_dir="/models/checkpoint")'
+{{- if has $framework (list "strands-decider" "surogate") }}
+{{- with .Values.modelPath }}
+checkpoint={{ . | replace "'" "'\\''" | squote }}
+{{- else }}
+checkpoint="$(python3 - {{ .Values.model | replace "'" "'\\''" | squote }} {{ $dm.revision | default "" | replace "'" "'\\''" | squote }} <<'PY'
+import sys
+from huggingface_hub import snapshot_download
+
+print(snapshot_download(repo_id=sys.argv[1], revision=sys.argv[2] or None, cache_dir="/models/cache/hub"))
+PY
+)"
+{{- end }}
 {{- end }}
 {{- $params := include "inference-charts.modelParameters" . | trim }}
-{{- if eq $framework "kev" }}
-exec python3 -m kev.serve --run {{ $checkpoint }} --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
-{{- else if eq $framework "strands-decider" }}
-exec strands-decider serve {{ $checkpoint }} --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
+{{- if eq $framework "strands-decider" }}
+exec strands-decider serve "$checkpoint" --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
 {{- else if eq $framework "surogate" }}
-exec surogate serve {{ $checkpoint }} --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
+exec surogate serve "$checkpoint" --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
 {{- else }}
 exec vllm serve {{ (.Values.modelPath | default .Values.model) | squote }}{{ with $dm.revision }} --revision {{ . }}{{ end }} --host 0.0.0.0 --port {{ $dm.containerPort }}{{ with $params }} {{ . }}{{ end }}
 {{- end }}
