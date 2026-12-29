@@ -1,7 +1,7 @@
-# LiquidAI d1-3B decision model (https://huggingface.co/LiquidAI/d1-3B) served by stock vLLM on one
+# LiquidAI d1-3B decision model (https://huggingface.co/LiquidAI/d1-3B) served by vLLM on one
 # NVIDIA GPU in the g5 instance family (on-demand), with Bottlerocket nodes.
 #
-# The pinned vLLM 0.33 CUDA 13 image includes the A10G GPU target. Bottlerocket nodes need a
+# The pinned AWS vLLM 0.33 CUDA 13 DLC includes the A10G GPU target. Bottlerocket nodes need a
 # CUDA 13-compatible NVIDIA driver (R580 or newer). The API is under /v1.
 model: LiquidAI/d1-3B
 
@@ -23,8 +23,8 @@ inference:
 
   modelServer:
     image:
-      repository: vllm/vllm-openai
-      tag: v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
+      repository: public.ecr.aws/deep-learning-containers/vllm
+      tag: 0.33.0-gpu-py312-cu130-ubuntu24.04-ec2@sha256:7aa9a3ccd19b9776fc7918e79d0d60d3b4c97f03613c4ecc5835ec78ca38ad91
     deployment:
       instanceFamily: g5
       sharedMemory: 4Gi
