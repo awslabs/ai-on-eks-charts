@@ -584,7 +584,8 @@ Override shared deployment defaults through `inference.modelServer.deployment`.
 Notes:
 
 - The d1-3B and Gemma 4 31B presets use the digest-pinned
-  `vllm/vllm-openai:v0.33.0` image (CUDA 13). Nodes need
+  [AWS vLLM 0.33.0 Deep Learning Container](https://aws.github.io/deep-learning-containers/reference/available_images/#vllm)
+  for EC2 and EKS (CUDA 13). Nodes need
   [CUDA 13-compatible NVIDIA drivers (R580 or newer)](https://docs.nvidia.com/deploy/cuda-compatibility/595/minor-version-compatibility.html).
 - GPU only. Startup can take up to 30 minutes, so the shared startup probe allows 180 × 10s and
   `decisionModel.deployment.progressDeadlineSeconds` defaults to `1800`.
