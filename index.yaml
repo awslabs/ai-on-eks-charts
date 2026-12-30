@@ -14,6 +14,16 @@ entries:
   inference-charts:
   - apiVersion: v2
     appVersion: 1.0.0
+    created: "2026-12-30T01:13:11.324107352Z"
+    description: A Helm chart for AI on EKS
+    digest: 4165fb7db2d797253d3809b3a18277bd80b58fe6c2e8788ea14f0a5d5693f9d2
+    name: inference-charts
+    type: application
+    urls:
+    - https://github.com/awslabs/ai-on-eks-charts/releases/download/inference-charts-0.2.13/inference-charts-0.2.13.tgz
+    version: 0.2.13
+  - apiVersion: v2
+    appVersion: 1.0.0
     created: "2026-12-17T18:52:51.437574504Z"
     description: A Helm chart for AI on EKS
     digest: 7ec8d961a86096c9543fbe2241389256c0396451c5573b3a707d9cd3f31290ff
@@ -152,4 +162,4 @@ entries:
     urls:
     - https://github.com/awslabs/ai-on-eks-charts/releases/download/inference-charts-0.1.0/inference-charts-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-17T18:52:51.437734365Z"
+generated: "2026-12-30T01:13:11.324196036Z"
